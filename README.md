@@ -1,46 +1,68 @@
-# VRM Skate Filmer + Animator Studio 2.1.7
+# VRM Skate Filmer
 
-**Native runtime 0.6.21 · Lua controller 0.6.21 · Quick Drop pack 1.3.4 · ReSkate 20261215**
+![Four VRM filmers tracking a skater in daylight and at night](images/preview.gif)
 
-This repository lets players inspect the custom ReSkate.dll and the Lua code that turns the filmer NPCs toward the skater. The [release](https://github.com/verrimatheus/VRM-Skate-Filmer/releases/tag/v0.6.21) contains the Windows DLL and SHA-256 checksum. The Quick Drop models, face scans and game installation are separate.
+Place a filmer beside a ledge, on a stair set or at the end of a line. The filmer follows your skater with a fisheye camera or an iPhone and appears in gameplay and replays. You control the replay camera and recording.
 
-## Review the changes
+**[Download ReSkate.dll](https://github.com/verrimatheus/VRM-Skate-Filmer/releases/download/v0.6.21/ReSkate.dll)** · [Release notes and checksum](https://github.com/verrimatheus/VRM-Skate-Filmer/releases/tag/v0.6.21)
 
-The [native patch](VRM-Filmer/native.patch) contains the complete source changes against [FourthStudio/ReSkate-Animator-Studio at 6f9a006](https://github.com/FourthStudio/ReSkate-Animator-Studio/tree/6f9a006aaa531ffbd03857deb4c97387df706106). The build script retrieves that exact base and applies the patch. The [Native folder](Native/Extension) also presents the new files separately for review. They are included in the patch already.
+> **You need both downloads.** This GitHub release provides VRM Filmer Native **0.6.21** for **ReSkate 20261215** and includes **Animator Studio 2.1.7**. Install **VRM Skate Filmer 1.3.4** separately through the launcher or from Thunderstore for the Quick Drop models and Lua controller.
 
-| File | What to inspect |
+## Installation
+
+1. Close the game and launcher. Back up the existing `ReSkate.dll` in your ReSkate folder.
+2. Download the DLL above and replace the original file with it.
+3. Open the launcher and disable automatic ReSkate updates. Otherwise, the launcher may restore the standard DLL on startup. Check compatibility before updating ReSkate manually.
+4. Install **VRM Skate Filmer** through the launcher or extract the mod ZIP to `Mods/verrimm-VRM_Skate_Filmer`. The pack includes the controller, so remove any older standalone copy of `verrimm-VRM_Filmer_Controller`.
+5. Enable the mod and start ReSkate.
+
+If a filmer appears incomplete or stops tracking, check that the launcher kept the custom DLL and that the mod is enabled. To roll back, close the game and launcher, restore your backup and re-enable updates.
+
+## Place a filmer
+
+Open **Object Dropper > Quick Drop > VRM Filmer**. Look for the filmer in a green sweatshirt. Highlight a pose and press **X on Xbox** or **Square on PlayStation** to open **Customize**.
+
+Choose **LED OFF** for the standard fisheye camera, **LED ON** for a camera light or **iPhone** for a phone without a light. Aim the filmer toward the middle of your line before placing it.
+
+| Pose | Placement tip |
 | --- | --- |
-| [Controller](VRM-Filmer/main.lua) and [permissions](VRM-Filmer/reskate-plugin.json) | Player sampling, aiming, prediction and local diagnostics |
-| [Plugin API](VRM-Filmer/native.patch) | Lua object controls and tilt limits |
-| [Placement physics](VRM-Filmer/native.patch) | Rotation and waist compensation for up to 10 degrees of vertical tilt |
-| [Footwork](Native/Extension/Objects/footwork.h) and [stance](Native/Extension/Objects/stance.h) | Alternating steps and close-range pivots |
-| [Object runtime](VRM-Filmer/native.patch) | Local lower-body objects and transform updates |
-| [Preview mapping](Native/Extension/Objects/seat_preview.h) | Complete models in Quick Drop previews |
+| Eye Level | Place beside your line for close passes. |
+| Low Angle | Set up near a ledge for a low shot. |
+| Sitting | Align the hips with the edge of a bench. |
+| Kicking Back | Choose a flat surface with room for the legs. |
+| Left Stairs | Place on the left side of a stair set. |
+| Right Stairs | Place on the opposite side. |
+| Board Low | Use for a low shot from a skateboard. |
 
-Eye Level pivots without stepping inside 4 m and resumes stepping beyond 5 m. The separate pack supplies the characters. The controller is already bundled with pack 1.3.4. Avoid installing a second copy.
+Seated filmers turn up to 60° to either side while keeping their legs planted. The camera tilts up to 10° above or below level to follow tricks and changes in elevation.
 
-## Verify the download
+## What's new in 1.3.4
 
-In PowerShell, run this in the folder containing the downloaded DLL.
+Eye Level pivots with both feet on the ground when you pass within 4 metres and resumes stepping once you move beyond 5 metres. Some foot sliding is intentional so the filmer can keep up during close passes. Standing filmers also keep a stable aiming reference as the camera tilts.
+
+## Inspect the source
+
+- [Lua controller](VRM-Filmer/main.lua) and [plugin permissions](VRM-Filmer/reskate-plugin.json)
+- [Native movement code](Native/Extension/Objects) and [complete patch](VRM-Filmer/native.patch) against [Animator Studio 2.1.7](https://github.com/FourthStudio/ReSkate-Animator-Studio/tree/6f9a006aaa531ffbd03857deb4c97387df706106)
+- [Build script](VRM-Filmer/build.ps1) and [license](LICENSE)
+
+To verify the downloaded DLL, run the following command in PowerShell from the download folder and compare the result with [SHA256SUMS](VRM-Filmer/SHA256SUMS).
 
 ```powershell
 Get-FileHash .\ReSkate.dll -Algorithm SHA256
 ```
 
-Compare the result with [SHA256SUMS](VRM-Filmer/SHA256SUMS). The checksum identifies the published file. Compiler versions, paths and build metadata can change the hash of a local build.
-
-## Build and test
-
-Install Git and use an x64 Visual Studio 2022 Developer PowerShell with the C++ tools, Windows SDK, CMake and Ninja on PATH. From the repository root run:
+To build from source, clone this repository and open an x64 Visual Studio 2022 Developer PowerShell with Git, the C++ tools, Windows SDK, CMake and Ninja available. From the repository root, run:
 
 ```powershell
 .\VRM-Filmer\build.ps1
 ```
 
-The script builds the runtime and runs the placement aim, object categories and plugin tests. Output is in `upstream/build/vrm061/ReSkate.dll`.
+The script downloads the pinned upstream source, applies the patch, builds the runtime and runs the tests. The DLL is written to `upstream/build/vrm061/ReSkate.dll`.
 
-## Installation and rollback
+## Credits
 
-This custom runtime replaces a shared DLL and affects every mod. Check the ReSkate build first. Close the game and launcher, back up your current DLL and mod folder, then install the matching runtime and Quick Drop pack. Restore the previous DLL and pack together to roll back.
-
-Native integration and controller by verrimm. Based on ReSkate and FourthStudio's Animator Studio. See the [upstream notices](https://github.com/FourthStudio/ReSkate-Animator-Studio) for third-party components and the [GPLv3 license](LICENSE).
+- **verrimm** — ReSkate integration, tracking and controller.
+- **Bobeagle 2.0** — original poses and inspiration from [Insecure Filmer for Skater XL](https://mod.io/g/skaterxl/m/bobeagle-20-insecurefilmer-filmer-dlc-for-xl).
+- **Fourth Studio and contributors** — [ReSkate Animator Studio](https://github.com/FourthStudio/ReSkate-Animator-Studio).
+- Faces prepared with **ReScan**. Accessories and footwear derived from **Skate** assets.
