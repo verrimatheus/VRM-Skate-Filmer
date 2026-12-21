@@ -14,11 +14,12 @@ Place a filmer beside a ledge, on a stair set or at the end of a line. The filme
 
 ## Installation
 
-1. Close the game and launcher. Back up the existing `ReSkate.dll` in your ReSkate folder.
-2. Download the DLL above and replace the original file with it.
-3. Open the launcher and disable automatic ReSkate updates. Otherwise, the launcher may restore the standard DLL on startup. Check compatibility before updating ReSkate manually.
-4. Install **VRM Skate Filmer** through the launcher or extract the mod ZIP to `Mods/verrimm-VRM_Skate_Filmer`. The pack includes the controller, so remove any older standalone copy of `verrimm-VRM_Filmer_Controller`.
-5. Enable the mod and start ReSkate.
+1. Close the game and launcher. Back up the original `ReSkate.dll` in your ReSkate folder.
+2. **[DOWNLOAD RESKATE.DLL HERE](https://github.com/verrimatheus/VRM-Skate-Filmer/releases/download/v0.6.21/ReSkate.dll)** (VRM Filmer Native 0.6.21).
+3. Replace the existing `ReSkate.dll` in your ReSkate folder with the downloaded file.
+4. Open the launcher and disable automatic ReSkate updates to prevent it from restoring the standard DLL. Check compatibility before updating manually.
+5. Install VRM Skate Filmer through the launcher or extract this ZIP to `Mods/verrimm-VRM_Skate_Filmer`. Remove the older standalone `verrimm-VRM_Filmer_Controller` if installed.
+6. Enable the mod and start ReSkate.
 
 If a filmer appears incomplete or stops tracking, check that the launcher kept the custom DLL and that the mod is enabled. To roll back, close the game and launcher, restore your backup and re-enable updates.
 
