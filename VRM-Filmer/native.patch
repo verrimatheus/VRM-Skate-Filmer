@@ -1,0 +1,883 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index f0bdbf8..c6053fe 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -669,6 +669,8 @@ if(DINGOSDK_BUILD_PLUGIN_TESTS)
+     # The plugin host apart from the game: manifests, the reskate API, storage, modules, hot reload,
+     # and the sandbox against plugins written to break it. These build on Linux too, so they can be
+     # run without Windows.
++    add_executable(dingosdk_placement_aim_tests Extension/Objects/Test/placement_aim_tests.cpp)
++    add_test(NAME placement_aim COMMAND dingosdk_placement_aim_tests)
+     add_executable(dingosdk_plugin_tests Extension/Plugins/Test/plugin_tests.cpp)
+     target_include_directories(dingosdk_plugin_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+     # (miniz: the tests pack the zips they hand the unpacker.)
+diff --git a/Extension/Objects/Test/object_categories_tests.cpp b/Extension/Objects/Test/object_categories_tests.cpp
+index 7d6d816..46b6fb0 100644
+--- a/Extension/Objects/Test/object_categories_tests.cpp
++++ b/Extension/Objects/Test/object_categories_tests.cpp
+@@ -19,6 +19,26 @@ const dingosdk::objects::BrowserCategory* find(const std::vector<dingosdk::objec
+ 
+ int main() {
+     using namespace dingosdk;
++    {
++        content_cache::Catalogs c;
++        c.available=true;
++        c.object_categories={{"category_vrmfilmer","VRM","",1,true,{{"sit","Sitting",0},{"rest","Kicking Back",1}}}};
++        std::vector<objects::InstalledObject> seats;
++        for (std::string pose:{"sit","rest"}) {
++            for (std::string suffix:{"","_led","fixed","fixed_led","legs"}) {
++                auto key="own_bkvrmfilmer_vf_"+pose+suffix;
++                c.mod_objects[key]=Json{{"group",pose}};
++                seats.push_back({key,"vrm",key});
++            }
++        }
++        auto layout=objects::browser_layout(seats,c);
++        check(layout.size()==1 && layout.front().tiles.size()==2,"two seated tiles");
++        for(const auto& cat:layout) for(const auto& tile:cat.tiles){
++            auto base="own_bkvrmfilmer_vf_"+tile.id;
++            check(tile.items==std::vector<std::string>{base+"fixed",base+"fixed_led"},"FIX only, both LED states");
++            check(!objects::object_placement(base,c,objects::object_groups(c)).group,"preview cannot appear under Customize");
++        }
++    }
+     content_cache::Catalogs catalogs;
+     catalogs.available = true;
+     catalogs.items["own_bkramps_aframe_long_00001"] = Json{{"title", "A Frame, Long"}, {"group", "qdparent_aframe"}};
+@@ -136,6 +156,18 @@ int main() {
+         check(unchanged("not json"), "a file that is not JSON is refused");
+     }
+ 
++    for (const std::string stem : {"own_bkvrmfilmer_vf_sit", "own_bkvrmfilmer_vf_rest"}) {
++        auto seats = catalogs;
++        const auto phone = stem + "phone", preview = stem + "mobile";
++        for (auto key : {phone, preview}) seats.mod_objects[key] = Json{{"group", "qdparent_aframe"}};
++        const auto grouped = objects::object_groups(seats);
++        check(!objects::object_placement(preview, seats, grouped).group, "static phone excluded from customization");
++        check(objects::object_placement(phone, seats, grouped).group != nullptr, "tracked phone selectable");
++        const auto visible = objects::browser_layout({{phone, "vrm", "iPhone"}, {preview, "vrm", "iPhone"}}, seats);
++        check(visible.size()==1 && visible.front().tiles.size()==1 &&
++              visible.front().tiles.front().items.size()==1 &&
++              visible.front().tiles.front().items.front()==phone, "only tracked phone listed");
++    }
+     if (content_cache::installed()) {
+         const auto& cache = content_cache::catalogs();
+         std::vector<std::string> browser;
+diff --git a/Extension/Objects/Test/placement_aim_tests.cpp b/Extension/Objects/Test/placement_aim_tests.cpp
+new file mode 100644
+index 0000000..ecdb3d2
+--- /dev/null
++++ b/Extension/Objects/Test/placement_aim_tests.cpp
+@@ -0,0 +1,30 @@
++#include "../placement_aim.h"
++#include <stdio.h>
++using namespace dingosdk::placement_aim;
++int main() {
++    const double pi=3.141592653589793;
++    State idle{};
++    for (int i=0; i<300; ++i)
++        if (!advance(idle,(i%2?.004:-.004),1,4,1.4,.055,.221,1./60.) || idle.yaw!=0) return 5;
++    if (!advance(idle,4,1,0,1.4,.055,.221,.18) || idle.yaw>5.2/30.) return 6;
++    for (int fps=30; fps<=120; fps*=2) {
++        for(int low=0;low<2;++low) {
++            State p{};
++            double sum=0, rise=0, rest=0;
++            for(int i=0;i<=10*fps;++i) {
++                const double t=double(i)/fps, angle=pi*fmin(8,t)/4;
++                const double jump=fmax(0,1-pow((t-4)/.45,2))*1.1;
++                const State old=p;
++                if(!advance(p,4*sin(angle),1+jump,4*cos(angle),low?1.036:1.446,
++                            low?.205:.055,low?-.208:.221,1./fps)) return 1;
++                if(fabs(wrap(p.yaw-old.yaw))>5.201/fps || fabs(p.pitch-old.pitch)>2.601/fps) return 2;
++                if(i>=fps && i<8*fps) sum+=fabs(wrap(angle-p.yaw))*180/pi/(7*fps);
++                if(i==fps) rest=p.pitch;
++                if(i==4*fps) rise=(p.pitch-rest)*180/pi;
++            }
++            if(sum>3 || rise<10 || fabs(p.pitch-rest)>.001 || fabs(p.yaw)>.00151) return 3;
++            if(advance(p,0,0,0,1,0,0,.01) || advance(p,NAN,0,4,1,0,0,.01)) return 4;
++            printf("PASS fps=%d low=%d meanYaw=%.3f rise=%.3f\n",fps,low,sum,rise);
++        }
++    }
++}
+diff --git a/Extension/Objects/footwork.h b/Extension/Objects/footwork.h
+new file mode 100644
+index 0000000..b40f27d
+--- /dev/null
++++ b/Extension/Objects/footwork.h
+@@ -0,0 +1,69 @@
++#pragma once
++#include "stance.h"
++namespace dingosdk::profile_runtime {
++struct Footwork {
++ double foot[2]{},start{},arc{},phase{},duration{},height{};
++ int active=-1,last=-1;
++ bool turning=false,gliding=false;
++ // Hysteresis prevents toggling between strides and a planted swivel.
++ bool glide(double yaw,double range,double dt){
++  if(range<4.0)gliding=true;
++  if(range>5.0)gliding=false;
++  if(!gliding)return false;
++  active=last=-1;turning=false;phase=height=0;
++  dt=std::clamp(dt,0.,1./30.);
++  double mid=center();
++  double err=Stance::wrap(yaw-mid);
++  double amount=std::clamp(err*(1-std::exp(-dt/.042)),-12*dt,12*dt);
++  double spread=std::clamp(Stance::wrap(foot[1]-mid),-12*Stance::deg,12*Stance::deg);
++  spread=std::copysign(std::max(0.,std::abs(spread)-dt*2.5),spread);
++  foot[0]=Stance::wrap(mid+amount-spread);
++  foot[1]=Stance::wrap(mid+amount+spread);
++  return true;
++ }
++ double center()const{return Stance::wrap(foot[0]+.5*Stance::wrap(foot[1]-foot[0]));}
++ // Shift both foot frames only when a pass is about to exhaust torso travel.
++ double pivot(double yaw,double dt,double weight){
++  double error=Stance::wrap(yaw-center());
++  double excess=error-std::clamp(error,-36*Stance::deg,36*Stance::deg);
++  dt=std::clamp(dt,0.,1./30.);
++  double shift=weight*std::clamp(excess*(1-std::exp(-dt/.026)),-11*dt,11*dt);
++  if(std::abs(shift)<.0001)return 0;
++  for(auto& a:foot)a=Stance::wrap(a+shift);
++  start=Stance::wrap(start+shift);
++  return shift;
++ }
++ int advance(double yaw,double dt,double nearWeight=0){
++  constexpr double d=Stance::deg;
++  double error=Stance::wrap(yaw-center());
++  double urgency=std::clamp((std::abs(error)/d-16)/20.,0.,1.);
++  double fast=nearWeight*urgency*urgency*(3-2*urgency);
++  if(active<0){
++   if(std::abs(error)>(32-9*nearWeight)*d)turning=true;
++   if(std::abs(error)<16*d)turning=false;
++   int i=last<0?(error>0?1:0):1-last;
++   double gap=Stance::wrap(foot[1-i]-foot[i]);
++   if(!turning && std::abs(gap)<.002)return -1;
++   double bound=(16+7*fast)*d;
++   double lead=turning?std::clamp(Stance::wrap(yaw-foot[1-i])-std::copysign(12*d,error),-bound,bound):0;
++   double reach=(28+16*fast)*d;
++   arc=std::clamp(gap+lead,-reach,reach);
++   if(std::abs(arc)<.01){if(!turning)return -1; arc=gap;}
++   active=i;start=foot[i];phase=0;
++   double normal=std::clamp(.30-.13*std::abs(error),.185,.29);
++   duration=normal+fast*(.119-normal);
++  }
++  int i=active;
++  phase=std::min(1.,phase+std::clamp(dt,0.,1./30.)/duration);
++  double t=phase;
++  // Blend in minimum jerk for a quieter takeoff and landing.
++  double u=t*t*(3-2*t),v=t*t*t*(10+t*(6*t-15));
++  foot[i]=Stance::wrap(start+arc*(.75*u+.25*v));
++  // Slightly earlier peak with a longer, softer descent.
++  double bell=4*t*(1-t);
++  height=std::min(.032,std::abs(arc)*.088)*bell*bell*bell*(1.20-.40*t);
++  if(phase>=1){last=i;active=-1;}
++  return i;
++ }
++};
++}
+diff --git a/Extension/Objects/local_placements_runtime.cpp b/Extension/Objects/local_placements_runtime.cpp
+index 4846e69..9cc60e0 100644
+--- a/Extension/Objects/local_placements_runtime.cpp
++++ b/Extension/Objects/local_placements_runtime.cpp
+@@ -1,3 +1,4 @@
++#include "seat_preview.h"
+ #include "Engine/Core/Log/logging.h"
+ #include "Engine/Game/Build/addresses.h"
+ #include "Engine/Game/Build/20260929/engine.h"
+@@ -366,7 +367,21 @@ void placement_apply_hook(const void* entity, const void* recipe) {
+         // Preserve the native simulation owner. Steam ownership is tracked by
+         // the private source token and entity key, including late callbacks.
+     }
+-    placements_runtime().apply(entity, recipe);
++    // Use a complete model for the disposable ghost only. The batch and profile
++    // still see the original item, and confirmed objects use the original recipe.
++    struct alignas(16) PreviewCopy {
++        std::array<std::uint32_t,4> header{0,0,1,1};
++        std::array<std::uint32_t,20> words{};
++    } preview;
++    bool use_full=false;
++    try {
++        if (recipe && (!placement_batch || !placement_batch->network_source) &&
++            read(reinterpret_cast<std::uintptr_t>(recipe),preview.words) && preview.words[16]==4) {
++            std::unique_lock lock(local_runtime().native_mutex,std::try_to_lock);
++            if (lock.owns_lock()) use_full=full_seat_preview(preview.words,cosmetic_runtime().items);
++        }
++    } catch (...) { use_full=false; }
++    placements_runtime().apply(entity, use_full ? preview.words.data() : recipe);
+     placement_table_changed();
+     PreserveError preserve;
+     try {
+@@ -714,9 +729,21 @@ void update_placement_restore() {
+     }
+     if (r.restore.empty() || cosmetic_runtime().items.empty() || !placement_client_channel()) return;
+     const auto id = r.restore.front();
+-    const auto& objects = r.document.maps[r.map];
++    auto& objects = r.document.maps[r.map];
+     const auto object = std::find_if(objects.begin(), objects.end(), [&](const auto& x) { return x.id == id; });
+     if (object == objects.end()) { r.restore.erase(r.restore.begin()); return; }
++    // Upgrade only this restored placement in memory. Preserve the id and
++    // transform. Do not queue a profile write just to change the variant.
++    if (const auto* fixed=articulated_seat(object->item)) {
++        const auto& items=cosmetic_runtime().items;
++        auto replacement=items.find(fixed);
++        auto legs=items.find(filmer_lower(fixed));
++        if (replacement!=items.end() && replacement->second.build_kit &&
++            legs!=items.end() && legs->second.build_kit) {
++            object->item=fixed;
++            for (auto& row:r.rows) if(row.saved_id==id) row.object.item=fixed;
++        }
++    }
+     const auto item = cosmetic_runtime().items.find(object->item);
+     if (item == cosmetic_runtime().items.end() || !item->second.build_kit) {
+         dingosdk::logging::event(dingosdk::logging::Channel::objects, dingosdk::Json{{"event", "local_placement_restore_missing_item"}, {"item", object->item}}.dump().c_str());
+diff --git a/Extension/Objects/network_object_runtime.cpp b/Extension/Objects/network_object_runtime.cpp
+index 191e450..be5cad0 100644
+--- a/Extension/Objects/network_object_runtime.cpp
++++ b/Extension/Objects/network_object_runtime.cpp
+@@ -1,3 +1,6 @@
++#include "footwork.h"
++#include "stance.h"
++#include "seat_preview.h"
+ #include "network_object_runtime.h"
+ #include "Engine/Core/Hooks/hooks.h"
+ #include "Engine/Core/Log/logging.h"
+@@ -30,6 +33,9 @@ struct Live {
+     // Whether the native ghost is forced on it, and when that is next made sure of.
+     bool ghosted{};
+     std::uint64_t ghost_refresh{};
++    Stance stance{};
++    Footwork steps{};
++    double lift{};
+ };
+ struct Create {
+     Key key;
+@@ -47,7 +53,7 @@ struct State {
+     std::optional<Create> creating;
+     std::map<std::uint32_t, Create> late_creates;
+     std::set<Key> failed_creates;
+-    std::uint64_t next_poll{};
++    std::uint64_t next_poll{}, next_seat_poll{};
+     std::optional<Key> move_cursor;
+     std::optional<Key> dirty_cursor;
+     std::map<Key, profile::PlacedObject> stage; // also in `desired`
+@@ -345,10 +351,117 @@ bool network_object_observe(std::uint64_t entity, const profile::PlacedObject &o
+     }
+     return false;
+ }
++// Called under native_mutex. Keep the editor transform and the saved map untouched.
++double turn_legs(std::uint64_t id,double& yaw,double dt,double range,double targetYaw) {
++    auto& s=network_objects_detail::state();
++    const network_objects_detail::Key key{network_objects_detail::stage_owner,2,id};
++    auto it=s.live.find(key);
++    auto want=s.desired.find(key);
++    if(it==s.live.end() || want==s.desired.end() || it->second.delete_sent || it->second.applied!=want->second) return 0;
++    auto& live=it->second;
++    const auto& obj=live.applied;
++    if(obj.item!="own_bkvrmfilmer_vf_highlegs" && obj.item!="own_bkvrmfilmer_vf_leftlegs" && obj.item!="own_bkvrmfilmer_vf_rightlegs") return 0;
++    const double u=std::clamp((6.-range)/4.,0.,1.);
++    const double nearWeight=u*u*(3-2*u);
++    auto& st=live.stance;
++    if(!st.ready) st={2.*std::atan2(obj.rotation[1],obj.rotation[3]),0,true,false};
++    if(obj.item=="own_bkvrmfilmer_vf_highlegs" && cosmetic_runtime().items.contains("own_bkvrmfilmer_vf_highstep")){
++        const network_objects_detail::Key second{network_objects_detail::stage_owner,3,id};
++        auto other=s.live.find(second);
++        auto desired=s.desired.find(second);
++        if(other==s.live.end() || desired==s.desired.end() || other->second.delete_sent || other->second.applied!=desired->second ||
++           other->second.applied.item!="own_bkvrmfilmer_vf_highstep") {
++            yaw=st.constrain(yaw); return 1.075*obj.scale;
++        }
++        auto& right=other->second;
++        auto& steps=live.steps;
++        if(!right.stance.ready){
++            right.stance=st;
++            steps={};steps.foot[0]=steps.foot[1]=st.angle;
++        }
++        yaw=Stance::closePan(yaw,targetYaw,dt,nearWeight);
++        auto nextStep=steps;
++        bool sliding=nextStep.glide(yaw,range,dt);
++        int i=sliding?-1:nextStep.advance(yaw,dt,nearWeight);
++        bool pivot=sliding || nextStep.pivot(yaw,dt,nearWeight)!=0;
++        auto send=[](auto& leg,const Stance& rot,double lift){
++            auto pose=leg.applied;
++            pose.rotation=rot.rotation();
++            pose.position[1]+=float(lift*pose.scale);
++            move_network_object(leg.entity,pose);
++        };
++        if(i>=0 || pivot){
++            auto l=st,r=right.stance;
++            l.angle=nextStep.foot[0];r.angle=nextStep.foot[1];
++            double lh=i==0?nextStep.height:0,rh=i==1?nextStep.height:0;
++            bool first=false;
++            try {
++                if((pivot || i==0) && (l.angle!=st.angle || lh!=live.lift)){send(live,l,lh);first=true;}
++                if((pivot || i==1) && (r.angle!=right.stance.angle || rh!=right.lift))send(right,r,rh);
++                st=l;right.stance=r;live.lift=lh;right.lift=rh;steps=nextStep;
++            } catch(...) {
++                if(first){try{send(live,st,live.lift);}catch(...){}}
++            }
++        }
++        auto torso=st;torso.angle=steps.center();if(!sliding)yaw=torso.constrain(yaw,nearWeight);
++        return 1.075*obj.scale;
++    }
++    auto next=st;
++    next.step(yaw,dt,nearWeight);
++    if(next.angle!=st.angle){
++        auto pose=obj;
++        pose.rotation=next.rotation();
++        try {move_network_object(live.entity,pose);} catch(...) {next=st;}
++    }
++    st=next;
++    yaw=st.constrain(yaw);
++    return 1.075*obj.scale;
++}
+ void update_network_objects() {
+     auto &s = network_objects_detail::state();
+     auto &r = placements_runtime();
+     const auto now = GetTickCount64();
++    // Local-only, unsaved lower bodies. Stage epoch 1 belongs to the style stage.
++    // Read the saved transform, never the moving physics replica or the tracked heading.
++    if (now >= s.next_seat_poll && !r.map.empty() && (s.map.empty() || s.map == r.map)) {
++        s.next_seat_poll = now + 160;
++        using SeatKey = network_objects_detail::Key;
++        std::map<SeatKey, profile::PlacedObject> legs;
++        const auto layout = r.document.maps.find(r.map);
++        if (layout != r.document.maps.end()) {
++            for (const auto& parent : layout->second) {
++                const auto& item = parent.item;
++                const auto* lower=filmer_lower(item); if (!lower) continue;
++                auto child=parent; child.item=lower;
++                if(child.item=="own_bkvrmfilmer_vf_highlegs" && cosmetic_runtime().items.contains("own_bkvrmfilmer_vf_highstep")){
++                    auto second=child;second.item="own_bkvrmfilmer_vf_highstep";
++                    legs.emplace(SeatKey{network_objects_detail::stage_owner,3,parent.id},second);
++                }
++                if (cosmetic_runtime().items.contains(child.item))
++                    legs.emplace(SeatKey{network_objects_detail::stage_owner,2,parent.id},child);
++            }
++        }
++        bool changed = std::erase_if(s.desired,[&](const auto& row) {
++            const auto& key=row.first;
++            if (std::get<0>(key)!=network_objects_detail::stage_owner || (std::get<1>(key)!=2 && std::get<1>(key)!=3) || legs.contains(key)) return false;
++            s.failed_creates.erase(key);s.dirty.erase(key);return true;
++        })!=0;
++        for (const auto& [key, child] : legs) {
++            auto it=s.desired.find(key);
++            if (it!=s.desired.end() && it->second==child) continue;
++            s.desired[key]=child;
++            s.failed_creates.erase(key);
++            if (auto existing=s.live.find(key);existing!=s.live.end()) {
++                s.dirty.insert(key);existing->second.refresh=0;
++            }
++            changed=true;
++        }
++        if (changed) {
++            s.map=r.map;
++            network_objects_detail::refresh_budget();
++            network_objects_detail::creates_pending.store(true,std::memory_order_release);
++        }
++    }
+     if (!s.creating && s.live.empty() && s.desired.empty()) {
+         s.status = "0 remote objects synced.";
+         network_objects_detail::creates_pending.store(false, std::memory_order_release);
+@@ -500,7 +613,11 @@ void update_network_object_moves() {
+         if (!live.delete_sent && wanted != s.desired.end() && wanted->second.item == live.applied.item &&
+             (wanted->second != live.applied || now >= live.refresh)) {
+             try {
+-                move_network_object(live.entity, wanted->second);
++                auto visual=wanted->second;
++                if(visual!=live.applied){live.stance={};live.steps={};live.lift=0;}
++                visual.position[1]+=float(live.lift*visual.scale);
++                if(live.stance.ready) visual.rotation=live.stance.rotation();
++                move_network_object(live.entity, visual);
+                 live.applied = wanted->second;
+                 live.refresh = now + 10000;
+             } catch (...) {
+diff --git a/Extension/Objects/object_categories.cpp b/Extension/Objects/object_categories.cpp
+index f7fd4b8..fcc6112 100644
+--- a/Extension/Objects/object_categories.cpp
++++ b/Extension/Objects/object_categories.cpp
+@@ -1,3 +1,4 @@
++#include "seat_preview.h"
+ #include "object_categories.h"
+ #include "Engine/Core/Text/ascii.h"
+ #include <algorithm>
+@@ -18,6 +19,10 @@ Placement object_placement(std::string_view key, const content_cache::Catalogs&
+     const auto id = ascii_lower(key);
+     // The game's own record, or the family a mod gives its object (reskate-objects.json).
+     const auto& records = catalogs.items.contains(id) ? catalogs.items : catalogs.mod_objects;
++    // Full seated meshes stay addressable by the disposable preview but outside
++    // the selectable family. Older packs with no articulated pair remain usable.
++    if (const auto* fixed = profile_runtime::articulated_seat(id);
++        fixed && catalogs.mod_objects.contains(fixed)) return {};
+     if (!records.contains(id)) return {};
+     const auto& item = records.at(id);
+     if (!item.is_object() || !item.contains("group") || !item.at("group").is_string()) return {};
+@@ -37,6 +42,9 @@ std::vector<BrowserCategory> browser_layout(const std::vector<InstalledObject>&
+     struct Entry { int rank; BrowserCategory category; };
+     std::map<std::string, Entry> categories;
+     for (const auto& object : objects) {
++        if (object.key=="own_bkvrmfilmer_vf_highstep" || object.key=="own_bkvrmfilmer_vf_highlegs" || object.key=="own_bkvrmfilmer_vf_leftlegs" || object.key=="own_bkvrmfilmer_vf_rightlegs" || object.key=="own_bkvrmfilmer_vf_sitlegs" || object.key=="own_bkvrmfilmer_vf_restlegs") continue;
++        if (const auto* fixed = profile_runtime::articulated_seat(object.key);
++            fixed && catalogs.mod_objects.contains(fixed)) continue;
+         const auto placement = object_placement(object.key, catalogs, groups);
+         std::string category_id, category_title, tile_id, tile_title;
+         std::uint32_t category_priority{}, tile_priority{};
+diff --git a/Extension/Objects/placement_aim.h b/Extension/Objects/placement_aim.h
+new file mode 100644
+index 0000000..c6eaf18
+--- /dev/null
++++ b/Extension/Objects/placement_aim.h
+@@ -0,0 +1,34 @@
++#pragma once
++#include <math.h>
++
++// Angles in radians, Y up, Z forward. State lives only for the physics claim.
++namespace dingosdk::placement_aim {
++struct State {
++    double yaw{}, pitch{}, lean{};
++};
++inline double wrap(double x) noexcept { return atan2(sin(x), cos(x)); }
++inline double limit(double x, double amount) noexcept { return fmax(-amount, fmin(amount, x)); }
++inline double follow(double delta, double dt, double tau, double speed) noexcept {
++    return limit(delta * -expm1(-dt / tau), speed * dt);
++}
++// Pivot height, pivot depth and signed optical-axis offset are in world metres.
++// Only yaw goes to the rigid placement. Pitch and lean drive articulated visuals.
++inline bool advance(State& state, double x, double y, double z, double height, double depth,
++                    double offset, double dt) noexcept {
++    if (!isfinite(x) || !isfinite(y) || !isfinite(z) || !isfinite(dt) || dt <= 0 ||
++        !isfinite(height) || !isfinite(depth) || !isfinite(offset) ||
++        fabs(height) > 20 || fabs(depth) > 20 || fabs(offset) > 20) return false;
++    const double range = hypot(x, z);
++    if (range < .2 || range > 10000 || fabs(y) > 10000) return false;
++    // Never turn by more than a 30 Hz frame after a long stall.
++    dt = fmin(dt, 1.0 / 30.0);
++    const double error = wrap(atan2(x,z) - state.yaw);
++    if (fabs(error) > .0015)
++        state.yaw = wrap(state.yaw + follow(error, dt, .055, 5.2));
++    state.lean += follow(.28 * state.pitch - state.lean, dt, .12, 1.2);
++    const double dy = y - height, dz = fmax(.1, range - depth);
++    const double target = atan2(dy, dz) - asin(limit(offset / hypot(dy,dz), .95));
++    state.pitch += follow(fmax(-.66, fmin(1.01, target)) - state.pitch, dt, .075, 2.6);
++    return true;
++}
++}
+diff --git a/Extension/Objects/placement_physics.cpp b/Extension/Objects/placement_physics.cpp
+index e18f516..9f4d2c9 100644
+--- a/Extension/Objects/placement_physics.cpp
++++ b/Extension/Objects/placement_physics.cpp
+@@ -1,4 +1,6 @@
+ #include "placement_physics.h"
++#include "placement_aim.h"
++#include <chrono>
+ #include <Windows.h>
+ #include "Engine/Core/Hooks/hooks.h"
+ #include "Engine/Game/Build/20260929/local_placements.h"
+@@ -25,6 +27,7 @@
+ // (its body and transform). The server copy is written only by server_tick, from the server park
+ // tick (local_park_rotation.cpp park_tick_hook): it mirrors a moving object's pose and carries out
+ // the restores the client side queues. Both hold native_mutex, which orders ReSkate's own state.
++namespace dingosdk::profile_runtime {double turn_legs(std::uint64_t,double&,double,double,double);}
+ namespace dingosdk::placement_physics {
+ namespace {
+ using namespace profile_runtime;
+@@ -46,6 +49,13 @@ struct Lease {
+     Pose pose{};
+     // The pose in the park's layout: where it was claimed, or where an edit put it. A released object
+     // goes back to it, so physics never changes a saved layout.
++    placement_aim::State tracking{};
++    std::chrono::steady_clock::time_point aimed_at{};
++    bool aimed_this_tick{};
++    // A motion read updates pose. Keep the accepted command separate so the
++    // server cannot mirror a transient correction between sampling and Lua.
++    Pose aimed_pose{};
++    std::uint64_t aim_until{};
+     Pose fixed_pose{};
+     bool editing{};
+     std::uint64_t edit_until{}, edit_revision{};
+@@ -344,7 +354,7 @@ placement_adapters::Inbox receive_edits() {
+         if (at == s.leases.end() || !current(id, at->second))
+             continue;
+         auto& lease = at->second;
+-        if (!lease.editing)
++        if (!lease.editing && !lease.aim_until)
+             lease.fixed_pose = lease.pose;
+         lease.editing = true;
+         s.motion(&lease.body, abi::motion_fixed);
+@@ -540,6 +550,59 @@ std::optional<plugins::ObjectMotion> sample(std::string_view plugin, std::uint64
+             return std::nullopt;
+     return result;
+ }
++// Client scripts run immediately after client_tick. Compute once per lease and tick,
++// always from the placement anchor, never integrating a reverted physics reading.
++std::optional<std::array<float, 3>> aim(std::string_view plugin, std::uint64_t id,
++        const std::array<float, 3>& target, const std::array<float, 3>& pivot, double tilt) {
++    std::lock_guard lock(local_runtime().native_mutex);
++    forget_gone_world();
++    auto& s = state();
++    if (!s.claims.owns(plugin, id) || suspended()) return std::nullopt;
++    auto& lease = s.leases.at(id);
++    if (lease.aimed_this_tick || lease.editing || lease.options.dynamic || lease.options.surface ||
++        !current(id, lease)) return std::nullopt;
++    const auto& anchor = lease.fixed_pose;
++    if (anchor[4]*anchor[4] + anchor[6]*anchor[6] > .000076f) return std::nullopt;
++    const auto now = std::chrono::steady_clock::now();
++    double dt = std::chrono::duration<double>(now - lease.aimed_at).count();
++    auto next = lease.tracking;
++    if (lease.aimed_at == std::chrono::steady_clock::time_point{} || dt > .25) {
++        next = {};
++        next.yaw = 2.0 * std::atan2(lease.pose[5], lease.pose[7]);
++        dt = 1.0 / 60.0;
++    }
++    if (!placement_aim::advance(next, target[0]-anchor[8], target[1]-anchor[9], target[2]-anchor[10],
++                                pivot[0], pivot[1], pivot[2], dt)) return std::nullopt;
++    if (!std::isfinite(tilt) || std::abs(tilt) > .174532926) return std::nullopt;
++    const double waist=profile_runtime::turn_legs(id,next.yaw,dt,std::hypot(target[0]-anchor[8],target[2]-anchor[10]),std::atan2(target[0]-anchor[8],target[2]-anchor[10]));
++    auto wanted = anchor;
++    const auto delta = next.yaw - 2.0 * std::atan2(anchor[5], anchor[7]);
++    const float half = static_cast<float>(placement_aim::wrap(delta) * .5);
++    const auto q = placement_geometry::product({0.f, std::sin(half), 0.f, std::cos(half)},
++                                               {anchor[4], anchor[5], anchor[6], anchor[7]});
++
++    // Local -X raises +Z while retaining the same heading and planted origin.
++    const float phi = static_cast<float>(-.5 * tilt);
++    const auto final_q = tilt == 0 ? q : placement_geometry::product(q, {std::sin(phi), 0.f, 0.f, std::cos(phi)});
++    if(waist>0 && tilt!=0){
++        const double forward=waist*std::sin(tilt);
++        wanted[8]+=static_cast<float>(forward*std::sin(next.yaw));
++        wanted[9]+=static_cast<float>(waist*(1-std::cos(tilt)));
++        wanted[10]+=static_cast<float>(forward*std::cos(next.yaw));
++    }
++    std::copy(final_q.begin(), final_q.end(), wanted.begin()+4);
++    lease.aimed_this_tick = true;
++    if (!placement_geometry::same_pose(lease.pose, wanted)) {
++        if (!place(lease.client, wanted, abi::motion_fixed)) return std::nullopt;
++        stop(lease.body);
++        lease.pose = wanted;
++    }
++    lease.aimed_pose = wanted;
++    lease.aim_until = GetTickCount64() + 100;
++    lease.tracking = next;
++    lease.aimed_at = now;
++    return std::array<float, 3>{static_cast<float>(next.yaw), static_cast<float>(next.pitch), static_cast<float>(next.lean)};
++}
+ std::string pose(std::string_view plugin, std::uint64_t id, const std::array<float, 3>& position, const std::array<float, 4>& rotation) {
+     std::lock_guard lock(local_runtime().native_mutex);
+     forget_gone_world();
+@@ -570,6 +633,8 @@ std::string pose(std::string_view plugin, std::uint64_t id, const std::array<flo
+     }
+     lease.pose = wanted;
+     lease.sampled = now;
++    lease.aimed_at = {};
++    lease.aim_until = 0;
+     lease.pose_at = now;
+     return {};
+ }
+@@ -632,8 +697,13 @@ void client_tick() noexcept {
+         const bool menu = multiplayer::sample_game_ui_state(s.base).in_menu || park_editor_owns_placements();
+         for (auto& [id, lease] : s.leases) {
+             const bool editing = menu || inbox.selected.contains(id) || now <= lease.edit_until;
+-            if (editing && !lease.editing)
++            if (editing && !lease.editing && lease.aimed_at == std::chrono::steady_clock::time_point{})
+                 lease.fixed_pose = lease.pose;
++            lease.aimed_this_tick = false;
++            if (editing || lease.options.dynamic || lease.options.surface) {
++                lease.aimed_at = {};
++                lease.aim_until = 0;
++            }
+             lease.editing = editing;
+             const int mode = lease.options.dynamic && !editing ? abi::motion_dynamic : abi::motion_fixed;
+             if (editing && !placement_geometry::same_pose(lease.pose, lease.fixed_pose))
+@@ -769,7 +839,9 @@ void server_tick() noexcept {
+                 if (!seen)
+                     continue;
+             }
+-            (void)place_copy(lease.server, lease.pose, abi::motion_keyframed);
++            const bool aiming = lease.aim_until && now <= lease.aim_until &&
++                                !lease.options.dynamic && !lease.options.surface;
++            (void)place_copy(lease.server, aiming ? lease.aimed_pose : lease.pose, abi::motion_keyframed);
+         }
+     } catch (...) {
+     }
+diff --git a/Extension/Objects/placement_physics.h b/Extension/Objects/placement_physics.h
+index 1a955d2..093918d 100644
+--- a/Extension/Objects/placement_physics.h
++++ b/Extension/Objects/placement_physics.h
+@@ -8,6 +8,8 @@
+ namespace dingosdk::placement_physics {
+ std::string configure(std::uintptr_t base, std::string_view plugin, std::uint64_t id, const std::optional<plugins::ObjectPhysics>&);
+ std::string velocity(std::string_view plugin, std::uint64_t id, const std::array<float, 3>&);
++std::optional<std::array<float, 3>> aim(std::string_view plugin, std::uint64_t id,
++    const std::array<float, 3>& target, const std::array<float, 3>& pivot, double tilt);
+ std::string pose(std::string_view plugin, std::uint64_t id, const std::array<float, 3>&, const std::array<float, 4>&);
+ std::optional<plugins::ObjectMotion> sample(std::string_view plugin, std::uint64_t id);
+ std::optional<plugins::MarkerEvents> marker_events(std::uintptr_t base, std::string_view plugin);
+diff --git a/Extension/Objects/seat_preview.h b/Extension/Objects/seat_preview.h
+new file mode 100644
+index 0000000..49dd5cc
+--- /dev/null
++++ b/Extension/Objects/seat_preview.h
+@@ -0,0 +1,47 @@
++#pragma once
++#include <array>
++#include <string_view>
++#include <cstdint>
++namespace dingosdk::profile_runtime {
++inline constexpr const char* seat_pairs[][2]={
++{"own_bkvrmfilmer_vf_highfixed","own_bkvrmfilmer_vf_high"},
++{"own_bkvrmfilmer_vf_highfixed_led","own_bkvrmfilmer_vf_high_led"},
++{"own_bkvrmfilmer_vf_highhand","own_bkvrmfilmer_vf_highphone"},
++{"own_bkvrmfilmer_vf_leftfixed","own_bkvrmfilmer_vf_left"},
++{"own_bkvrmfilmer_vf_leftfixed_led","own_bkvrmfilmer_vf_left_led"},
++{"own_bkvrmfilmer_vf_lefthand","own_bkvrmfilmer_vf_leftphone"},
++{"own_bkvrmfilmer_vf_rightfixed","own_bkvrmfilmer_vf_right"},
++{"own_bkvrmfilmer_vf_rightfixed_led","own_bkvrmfilmer_vf_right_led"},
++{"own_bkvrmfilmer_vf_righthand","own_bkvrmfilmer_vf_rightphone"},
++
++        {"own_bkvrmfilmer_vf_sitphone","own_bkvrmfilmer_vf_sitmobile"},
++        {"own_bkvrmfilmer_vf_restphone","own_bkvrmfilmer_vf_restmobile"},
++        {"own_bkvrmfilmer_vf_sitfixed","own_bkvrmfilmer_vf_sit"},
++        {"own_bkvrmfilmer_vf_sitfixed_led","own_bkvrmfilmer_vf_sit_led"},
++        {"own_bkvrmfilmer_vf_restfixed","own_bkvrmfilmer_vf_rest"},
++        {"own_bkvrmfilmer_vf_restfixed_led","own_bkvrmfilmer_vf_rest_led"}};
++inline const char* filmer_lower(std::string_view item){
++if(item=="own_bkvrmfilmer_vf_highfixed" || item=="own_bkvrmfilmer_vf_highfixed_led" || item=="own_bkvrmfilmer_vf_highhand") return "own_bkvrmfilmer_vf_highlegs";
++if(item=="own_bkvrmfilmer_vf_leftfixed" || item=="own_bkvrmfilmer_vf_leftfixed_led" || item=="own_bkvrmfilmer_vf_lefthand") return "own_bkvrmfilmer_vf_leftlegs";
++if(item=="own_bkvrmfilmer_vf_rightfixed" || item=="own_bkvrmfilmer_vf_rightfixed_led" || item=="own_bkvrmfilmer_vf_righthand") return "own_bkvrmfilmer_vf_rightlegs";
++if(item=="own_bkvrmfilmer_vf_sitfixed" || item=="own_bkvrmfilmer_vf_sitfixed_led" || item=="own_bkvrmfilmer_vf_sitphone") return "own_bkvrmfilmer_vf_sitlegs";
++if(item=="own_bkvrmfilmer_vf_restfixed" || item=="own_bkvrmfilmer_vf_restfixed_led" || item=="own_bkvrmfilmer_vf_restphone") return "own_bkvrmfilmer_vf_restlegs";
++return nullptr;}
++inline const char* articulated_seat(std::string_view key) {
++    for(const auto& pair:seat_pairs) if(key==pair[1]) return pair[0];
++    return nullptr;
++}
++template<class Items>
++bool full_seat_preview(std::array<std::uint32_t,20>& words,const Items& items) {
++    if (words[16]!=4 || words[1]!=0) return false;
++    for(const auto& pair:seat_pairs) {
++        const auto from=items.find(pair[0]);
++        if(from==items.end() || !from->second.build_kit || from->second.hash!=words[0]) continue;
++        const auto to=items.find(pair[1]);
++        if(to==items.end() || !to->second.build_kit || !to->second.hash) return false;
++        words[0]=to->second.hash;
++        return true;
++    }
++    return false;
++}
++}
+diff --git a/Extension/Objects/stance.h b/Extension/Objects/stance.h
+new file mode 100644
+index 0000000..cad9b4b
+--- /dev/null
++++ b/Extension/Objects/stance.h
+@@ -0,0 +1,34 @@
++#pragma once
++#include <array>
++#include <cmath>
++#include <algorithm>
++namespace dingosdk::profile_runtime {
++struct Stance {
++ double angle{},speed{};
++ bool ready{},moving{};
++ static constexpr double deg=3.141592653589793/180.;
++ static double wrap(double a){return std::atan2(std::sin(a),std::cos(a));}
++ double constrain(double yaw,double nearWeight=0) const {
++  double cap=(42+10*nearWeight)*deg;
++  return wrap(angle+std::clamp(wrap(yaw-angle),-cap,cap));
++ }
++ static double closePan(double filtered,double target,double dt,double nearWeight){
++  double error=wrap(target-filtered);
++  double gain=nearWeight*std::clamp((std::abs(error)-.3*deg)/(2*deg),0.,1.);
++  dt=std::clamp(dt,0.,1./30.);
++  return wrap(filtered+gain*std::clamp(error*(1-std::exp(-dt/.009)),-10.*dt,10.*dt));
++ }
++ std::array<float,4> rotation()const{return {0,float(std::sin(angle*.5)),0,float(std::cos(angle*.5))};}
++ void step(double yaw,double dt,double nearWeight=0){
++  dt=std::clamp(dt,0.,1./30.);
++  double e=wrap(yaw-angle);
++  if(std::abs(e)>(32-9*nearWeight)*deg)moving=true;
++  if(std::abs(e)<15*deg)moving=false;
++  double cap=(180+90*nearWeight)*deg;
++  double goal=moving?std::clamp((8+4*nearWeight)*(e-std::copysign(12*deg,e)),-cap,cap):0;
++  speed+=(goal-speed)*(1-std::exp(-dt/.075));
++  if(std::abs(speed)<.001 && !moving)speed=0;
++  angle=wrap(angle+speed*dt);
++ }
++};
++}
+diff --git a/Extension/Plugins/Test/plugin_tests.cpp b/Extension/Plugins/Test/plugin_tests.cpp
+index 190d2f9..2329ee0 100644
+--- a/Extension/Plugins/Test/plugin_tests.cpp
++++ b/Extension/Plugins/Test/plugin_tests.cpp
+@@ -412,6 +412,10 @@ struct FakeGame final : Game {
+         if (!physics_claims.owns(plugin, id)) return "not the owner";
+         object_motion_now[id].velocity = value; return {};
+     }
++    std::optional<Vec3> object_aim(std::string_view plugin, std::uint64_t id, const Vec3&, const Vec3&, double tilt) override {
++        if (!physics_claims.owns(plugin, id)) return std::nullopt;
++        return Vec3{.5f, .25f, static_cast<float>(.125 + tilt)};
++    }
+     std::string object_pose(std::string_view plugin, std::uint64_t id, const Vec3& at, const std::array<float, 4>& q) override {
+         if (!physics_claims.owns(plugin, id)) return "not the owner";
+         object_motion_now[id].position = at; object_motion_now[id].rotation = q; return {};
+@@ -4069,6 +4073,15 @@ void plugins_control_only_claimed_object_physics() {
+         assert(reskate.objects.velocity("42", vector.create(3,0,4)))
+         local motion = reskate.objects.motion("42")
+         assert(motion.dynamic and motion.velocity.x == 3 and motion.rotation[4] == 1)
++        local v = vector.create(0,1,4)
++        assert(reskate.objects.aim("42", v, v).y == .25)
++        assert(reskate.objects.aim("99", v, v) == nil)
++        assert(reskate.objects.aim("42", v, v, .125).z == .25)
++        assert(not pcall(reskate.objects.aim, "42", v, v, .175))
++        assert(not pcall(reskate.objects.aim, "42", v, v, -.175))
++        assert(reskate.objects.aim("42", v, v, math.rad(-10)).z < 0)
++        assert(reskate.objects.aim("42", v, v, math.rad(10)).z > .29)
++        assert(not pcall(reskate.objects.aim, "42", v, vector.create(21,0,0)))
+         assert(reskate.objects.pose("42", vector.create(2,3,4), {0,0,0,1}))
+         assert(reskate.objects.motion("42").position.y == 3)
+         for _, id in ipairs({"0", "-1", "42tail", "42\0tail", "18446744073709551616"}) do
+@@ -4099,6 +4112,7 @@ void plugins_control_only_claimed_object_physics() {
+         assert(not pcall(reskate.objects.physics, "42", nil))
+         assert(not pcall(reskate.objects.velocity, "42", vector.create(1,0,0)))
+         assert(not pcall(reskate.objects.pose, "42", vector.create(0,0,0), {0,0,0,1}))
++        assert(not pcall(reskate.objects.aim, "42", vector.create(0,1,4), vector.create(0,0,0)))
+         assert(not pcall(reskate.objects.motion, "42"))
+         assert(not pcall(reskate.marker.events))
+         assert(not pcall(reskate.skater.movement))
+@@ -4112,6 +4126,7 @@ void plugins_control_only_claimed_object_physics() {
+     server.apply({package("server-physics", {{manifest_file, manifest(R"("objects.physics", "marker.read")", "server")},
+         {"plugin/main.lua", R"(
+             assert(not pcall(reskate.objects.physics, "42", {}))
++            assert(not pcall(reskate.objects.aim, "42", vector.create(0,1,4), vector.create(0,0,0)))
+             assert(not pcall(reskate.objects.motion, "42"))
+             assert(not pcall(reskate.objects.pose, "42", vector.create(0,0,0), {0,0,0,1}))
+             assert(not pcall(reskate.objects.velocity, "42", vector.create(0,0,0)))
+diff --git a/Extension/Plugins/filmer_bridge.h b/Extension/Plugins/filmer_bridge.h
+new file mode 100644
+index 0000000..ca4ce78
+--- /dev/null
++++ b/Extension/Plugins/filmer_bridge.h
+@@ -0,0 +1,6 @@
++#pragma once
++#include <cstdint>
++#include <string_view>
++namespace dingosdk::filmer_light {
++inline bool (*bridge)(std::string_view,std::uint64_t,bool,float,float,float,float,float){};
++}
+diff --git a/Extension/Plugins/plugin_api_object_physics.cpp b/Extension/Plugins/plugin_api_object_physics.cpp
+index 1783416..8054465 100644
+--- a/Extension/Plugins/plugin_api_object_physics.cpp
++++ b/Extension/Plugins/plugin_api_object_physics.cpp
+@@ -1,5 +1,6 @@
+ #include "lualib.h"
+ #include "plugin_api.h"
++#include "filmer_bridge.h"
+ #include "plugin_object_physics.h"
+ 
+ namespace dingosdk::plugins {
+@@ -89,6 +90,38 @@ int motion(lua_State* L) {
+     lua_setfield(L, -2, "generation");
+     return 1;
+ }
++// Returns the requested yaw, optical pitch and torso lean, in radians.
++int lamp(lua_State* L) {
++ auto& plugin=client_permitted(L,"objects.physics","reskate.objects.filmer_light");
++ auto id=object_id(L,1);
++ if(!id || !filmer_light::bridge){lua_pushboolean(L,false);return 1;}
++ bool on=!lua_isnoneornil(L,2);
++ std::array<float,3> v{};
++ float yaw=0, pitch=0;
++ if(on){
++  v=position_of(L,2,"lens");
++  yaw=static_cast<float>(luaL_checknumber(L,3));
++  pitch=static_cast<float>(luaL_checknumber(L,4));
++  if(!std::isfinite(yaw)||!std::isfinite(pitch)||std::abs(pitch)>1.58f)luaL_error(L,"invalid lamp angles");
++ }
++ lua_pushboolean(L,filmer_light::bridge(plugin.id(),id,on,v[0],v[1],v[2],yaw,pitch));return 1;
++}
++int aim(lua_State* L) {
++    auto& plugin = client_permitted(L, "objects.physics", "reskate.objects.aim");
++    const auto id = object_id(L, 1);
++    const auto target = position_of(L, 2, "target");
++    const auto pivot = position_of(L, 3, "pivot");
++    for (float v : pivot)
++        if (!std::isfinite(v) || std::abs(v) > 20.f)
++            luaL_argerror(L, 3, "pivot components must be within 20 metres");
++    const double tilt = lua_isnoneornil(L, 4) ? 0.0 : luaL_checknumber(L, 4);
++    if (!std::isfinite(tilt) || std::abs(tilt) > .174532926)
++        luaL_argerror(L, 4, "tilt must be -10 to 10 degrees in radians");
++    const auto value = game_of(plugin).object_aim(plugin.id(), id, target, pivot, tilt);
++    if (!value) lua_pushnil(L);
++    else push_position(L, *value);
++    return 1;
++}
+ int pose(lua_State* L) {
+     auto& plugin = client_permitted(L, "objects.physics", "reskate.objects.pose");
+     const auto id = object_id(L, 1);
+@@ -145,7 +178,7 @@ int contact(lua_State* L) {
+ }
+ } // namespace
+ void install_object_physics_api(Plugin&, lua_State* L) {
+-    add_functions(L, "objects", {{"physics", physics}, {"velocity", velocity}, {"motion", motion}, {"pose", pose}});
++    add_functions(L, "objects", {{"physics", physics}, {"velocity", velocity}, {"motion", motion}, {"pose", pose}, {"aim", aim}, {"filmer_light", lamp}});
+     add_functions(L, "objects", {{"contact", contact}});
+     add_functions(L, "marker", {{"events", marker_events}});
+ }
+diff --git a/Extension/Plugins/plugin_game.h b/Extension/Plugins/plugin_game.h
+index 83c193f..c03716a 100644
+--- a/Extension/Plugins/plugin_game.h
++++ b/Extension/Plugins/plugin_game.h
+@@ -399,6 +399,7 @@ public:
+ 
+     virtual std::string object_physics(std::string_view, std::uint64_t, const std::optional<ObjectPhysics>&) { return unavailable; }
+     virtual std::string object_velocity(std::string_view, std::uint64_t, const Vec3&) { return unavailable; }
++    virtual std::optional<Vec3> object_aim(std::string_view, std::uint64_t, const Vec3&, const Vec3&, double) { return std::nullopt; }
+     virtual std::string object_pose(std::string_view, std::uint64_t, const Vec3&, const std::array<float, 4>&) { return unavailable; }
+     virtual std::optional<ObjectMotion> object_motion(std::string_view, std::uint64_t) { return std::nullopt; }
+     virtual std::optional<MarkerEvents> marker_events(std::string_view) { return std::nullopt; }
+diff --git a/Extension/Plugins/plugin_game_runtime.cpp b/Extension/Plugins/plugin_game_runtime.cpp
+index b68bc16..a831d39 100644
+--- a/Extension/Plugins/plugin_game_runtime.cpp
++++ b/Extension/Plugins/plugin_game_runtime.cpp
+@@ -117,6 +117,8 @@
+ #include <map>
+ #include <set>
+ 
++#include "filmer_bridge.h"
++#include "filmer_light.inl"
+ namespace dingosdk::plugins {
+ // Game settings plugins hold (reskate.settings.set): what each found and wrote. Client thread (the
+ // game's update thread, which named settings need).
+@@ -293,6 +295,9 @@ public:
+     std::string object_velocity(std::string_view plugin, std::uint64_t id, const Vec3& value) override {
+         return placement_physics::velocity(plugin, id, value);
+     }
++    std::optional<Vec3> object_aim(std::string_view plugin, std::uint64_t id, const Vec3& target, const Vec3& pivot, double tilt) override {
++        return placement_physics::aim(plugin, id, target, pivot, tilt);
++    }
+     std::string object_pose(std::string_view plugin, std::uint64_t id, const Vec3& at, const std::array<float, 4>& q) override {
+         return placement_physics::pose(plugin, id, at, q);
+     }
+@@ -2675,6 +2680,7 @@ public:
+         }
+         if (hold_owner_ == plugin) (void)skater_hold(plugin, false);
+         plugin_feed::release_hidden(std::string(plugin));
++        filmer_light::set(plugin,0,false,0,0,0,0,0);
+         plugin_feed::release_placements(std::string(plugin));
+         plugin_feed::release_hidden_items(std::string(plugin));
+         world_entities::clear(plugin);
+diff --git a/Extension/UI/Overlay/overlay_notices.cpp b/Extension/UI/Overlay/overlay_notices.cpp
+index 45d05f5..b7adda8 100644
+--- a/Extension/UI/Overlay/overlay_notices.cpp
++++ b/Extension/UI/Overlay/overlay_notices.cpp
+@@ -38,9 +38,11 @@ void draw_notices() {
+         const std::string mod_version(dingosdk::reskate_mod_version.substr(0, dingosdk::reskate_mod_version.find('+')));
+         const std::string with_mod = dingosdk::reskate_mod_name.empty() ? std::string()
+             : " + " + std::string(dingosdk::reskate_mod_name) + (dingosdk::reskate_release_build && !mod_version.empty() ? " " + mod_version : "");
+-        dingosdk::overlay::notify(NoticeLevel::info,
+-            dingosdk::reskate_release_build ? "ReSkate " + std::string(dingosdk::reskate_version) + with_mod + " loaded"
+-                                            : "ReSkate" + with_mod + " loaded (development build)",
++        const bool filmer = dingosdk::reskate_mod_id == "VRMFilmer";
++        const std::string title = filmer ? "VRM Skate Filmer + Animator Studio 2.1.7" :
++            (dingosdk::reskate_release_build ? "ReSkate " + std::string(dingosdk::reskate_version) + with_mod + " loaded"
++                                            : "ReSkate" + with_mod + " loaded (development build)");
++        dingosdk::overlay::notify(NoticeLevel::info, title,
+             "Press " + name(keys.menu) + " for the menu and " + name(keys.console) + " for the console." +
+                 // The mod's own name and its version as players read them ("Animator Studio 1.0.10"): what follows a '+' in
+                 // the version is build metadata ("+reskate.2.1.2"), kept in crash reports and the log, not shown here.

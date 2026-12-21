@@ -1,0 +1,5 @@
+/upstream/
+/build/
+*.dll
+*.pdb
+*.obj

@@ -1,0 +1,4 @@
+*.patch -text
+*.lua -text
+*.json -text
+*.png binary

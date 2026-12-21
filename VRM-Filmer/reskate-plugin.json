@@ -1,0 +1,12 @@
+{
+  "api": 1,
+  "entry": "main.lua",
+  "side": "client",
+  "permissions": [
+    "world.objects",
+    "objects.physics",
+    "skater.read",
+    "storage",
+    "world.entities"
+  ]
+}
