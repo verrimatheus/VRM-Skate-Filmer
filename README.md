@@ -1,8 +1,10 @@
+![Skate Filmer by verrimm - Quick Drop filmers with cameras and phones](images/skate-filmer.jpeg)
+
 # VRM Skate Filmer
 
-![Four VRM filmers tracking a skater in daylight and at night](images/preview.gif)
-
 Place a filmer beside a ledge, on a stair set or at the end of a line. The filmer follows your skater with a fisheye camera or an iPhone and appears in gameplay and replays. You control the replay camera and recording.
+
+![Four VRM filmers tracking a skater in daylight and at night](images/preview.gif)
 
 **[Download ReSkate.dll](https://github.com/verrimatheus/VRM-Skate-Filmer/releases/download/v0.6.21/ReSkate.dll)** · [Release notes and checksum](https://github.com/verrimatheus/VRM-Skate-Filmer/releases/tag/v0.6.21)
 
