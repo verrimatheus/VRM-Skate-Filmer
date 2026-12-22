@@ -1,6 +1,6 @@
--- VRM Skate Filmer 0.6.21. Articulation experiment with rigid fallback.
+-- VRM Skate Filmer 0.6.24. Articulation experiment with rigid fallback.
 local O=reskate.objects
-local models={own_bkvrmfilmer_vf_high="high",own_bkvrmfilmer_vf_low="low",
+local models={own_bkvrmfilmer_vf_rover="rover",own_bkvrmfilmer_vf_roverfixed="rover",own_bkvrmfilmer_vf_roverlfixed="rover",own_bkvrmfilmer_vf_roverl="rover",own_bkvrmfilmer_vf_rover_led="rover",own_bkvrmfilmer_vf_roverfixed_led="rover",own_bkvrmfilmer_vf_roverl_led="rover",own_bkvrmfilmer_vf_roverlfixed_led="rover",own_bkvrmfilmer_vf_high="high",own_bkvrmfilmer_vf_low="low",
     own_bkvrmfilmer_vf_sit="sit",
     own_bkvrmfilmer_vf_rest="rest",
     own_bkvrmfilmer_vf_left="left",
@@ -45,7 +45,7 @@ local function note(a,msg)
     if msg==a.msg then return end
     a.msg=msg
     local line=tostring(a.id).." "..msg
-    reskate.log("VRM Filmer 0.6.21 | "..line)
+    reskate.log("VRM Filmer 0.6.24 | "..line)
     pcall(reskate.storage.set,"diagnostico",line)
 end
 -- Articulated visual path. Only dedicated lower-body placements may draw parts.
@@ -291,7 +291,7 @@ local function visual(a,player,now)
             end
             if ready==#parts then state="ready" end
         end
-        pcall(reskate.storage.set,a.item.."_rig",string.format("0.6.21 %s %s %s pitch %.1f min %.1f max %.1f",tostring(a.id),state,a.assets,degrees,a.minPitch,a.maxPitch))
+        pcall(reskate.storage.set,a.item.."_rig",string.format("0.6.24 %s %s %s pitch %.1f min %.1f max %.1f",tostring(a.id),state,a.assets,degrees,a.minPitch,a.maxPitch))
     end
 end
 
@@ -321,7 +321,7 @@ local function scan(now)
         if not actors[id] then
             actors[id]={id=id,item=o.item,pose=bases[o.item] or models[o.item],tryAt=now+350}
         end
-        actors[id].scale=o.scale
+        actors[id].scale=o.scale actors[id].dropYaw=o.heading
         if seats[o.item] and not standing[o.item] then actors[id].seat=o.heading end
     end
 end
@@ -378,11 +378,439 @@ local function samplePlayer(player,now,source)
         track.sample,track.dx,track.dz=now,dx,dz
     end
 end
+local function gameplayVisible()
+    local menu=reskate.menu
+    if not menu or not menu.state or not menu.replay_time then return false end
+    local m=menu.state()
+    if not m or not m.known or m.replay_editor or m.pause or m.reskate then return false end
+    if menu.replay_time()~=nil then return false end
+    local focus=reskate.input.focus()
+    return focus.focused and not focus.interface_open
+end
+local function routeNotice(text)
+    if gameplayVisible() and reskate.ui and reskate.ui.toast then pcall(reskate.ui.toast,"Board Low Moving | "..text) end
+end
+-- Board Low Moving. Session state lives only in its actor, never in storage.
+local selected,rDown,sDown
+local function point(x,y,z) return {x=x,y=y,z=z} end
+local function leftHand(item)
+    return item=="own_bkvrmfilmer_vf_roverl" or item=="own_bkvrmfilmer_vf_roverl_led"
+        or item=="own_bkvrmfilmer_vf_roverlfixed" or item=="own_bkvrmfilmer_vf_roverlfixed_led"
+end
+local function distance2(a,b)
+    local dx,dz=a.x-b.x,a.z-b.z
+    return math.sqrt(dx*dx+dz*dz)
+end
+local function mix(a,b,t)
+    return point(a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t,a.z+(b.z-a.z)*t)
+end
+local function rewind(r)
+    r.cursor,r.progress,r.speed,r.last=2,0,0,nil
+    r.floorY,r.floorS,r.floorStatus=nil,nil,nil
+    r.state=#r.nodes>1 and "Ready" or "Idle"
+end
+local function fresh()
+    local r={pace=4,auto=false,nodes={},length=0}
+    rewind(r)
+    return r
+end
+local function append(r,p)
+    local prev=r.nodes[#r.nodes]
+    local len=distance2(p,prev)
+    if len<.001 then return end
+    r.length=r.length+len
+    p.s=r.length
+    r.nodes[#r.nodes+1]=p
+end
+-- Keep each sampled position in map coordinates. Interpolate only between consecutive samples.
+local function record(r,p,finish)
+    local previous=r.raw
+    if distance2(p,previous)>5 or math.abs(p.y-previous.y)>3 then
+        finish=true
+        r.info="Recording stopped after a position jump."
+    else
+        append(r,point(p.x,p.y,p.z))
+        r.raw=p
+    end
+    if finish or r.length>=300 or #r.nodes>=60000 then
+        r.raw=nil
+        if r.length<.5 then
+            r.nodes={} r.length=0 r.info="Record at least half a metre."
+        end
+        rewind(r)
+        routeNotice(r.info or string.format("Path ready: %.1f m. Press S to start following.",r.length))
+    end
+end
+local function walking()
+    local sk=reskate.skater
+    local m=sk.movement and sk.movement()
+    if m and m.on_foot~=nil then return m.on_foot end
+    return sk.state and sk.state()=="off_board" or false
+end
+local function advanceRoute(r,p,now)
+
+    r.waiting=false
+    local dt=(now-(r.lastAt or now))*.001
+    if r.state=="Following" or r.state=="Preview" then
+        if r.state=="Following" and not r.auto and walking() then
+            r.waiting=true
+            r.speed=0
+        elseif r.last and dt>0 and dt<=.2 then
+            local travel=distance2(p,r.last)
+            local v=travel/dt
+            if r.state=="Preview" then v=3
+            elseif r.auto then
+                -- Brake over the last fraction of a second without overshooting short paths.
+                v=math.min(r.pace,math.sqrt(12*math.max(0,r.length-r.progress)))
+            elseif travel>3 or v>32 then
+                rewind(r) r.info="Position reset. Start again when ready." v=0
+            elseif v<.24 then v=0 end
+            if r.auto and r.state=="Following" then
+                r.speed=r.speed+math.clamp(v-r.speed,-8*dt,6*dt)
+            else
+                r.speed=r.speed+(v-r.speed)*(1-math.exp(-dt/.105))
+                if v==0 and r.speed<.015 then r.speed=0 end
+            end
+            r.progress=math.min(r.length,r.progress+r.speed*dt)
+            if r.length-r.progress<.001 then
+                r.progress=r.length r.state="Finished" r.speed=0
+                routeNotice("Path finished. Press S to run again.")
+            end
+        else r.speed=0 end
+    end
+    -- Skip the first displacement after remounting, including the board snap.
+    if r.waiting then r.last=nil else r.last=p end
+    r.lastAt=now
+    if r.progress<=0 then return r.nodes[1] end
+    while r.cursor<#r.nodes and r.nodes[r.cursor].s<r.progress do r.cursor=r.cursor+1 end
+    local u,v=r.nodes[r.cursor-1],r.nodes[r.cursor]
+    return mix(u,v,(r.progress-(u.s or 0))/(v.s-(u.s or 0)))
+end
+local hudKey="board_low_controls"
+local showControls=true
+if reskate.storage and reskate.storage.get then
+    local ok,value=pcall(reskate.storage.get,hudKey)
+    if ok and value=="off" then showControls=false end
+end
+local function displayOptions(ui)
+    ui:separator()
+    ui:heading("Gameplay HUD")
+    local enabled=ui:toggle("show_controls","Show R/S controls",showControls)
+    if type(enabled)=="boolean" and enabled~=showControls then
+        showControls=enabled
+        pcall(reskate.storage.set,hudKey,enabled and "on" or "off")
+    end
+end
+local function recordKey()
+    if not reskate.input then return end
+    local held=reskate.input.key("R")
+    local pressed=held and not rDown
+    local start=reskate.input.key("S")
+    local follow=start and not sDown
+    rDown,sDown=held,start
+    if not follow and not pressed then return end
+    if reskate.menu and reskate.menu.state and not gameplayVisible() then return end
+    local f=reskate.input.focus()
+    if not f.focused or f.interface_open then return end
+    local first
+    for id,a in pairs(actors) do
+        if a.pose=="rover" and (not first or id<first) then first=id end
+    end
+    if not first then return end
+    if not actors[selected] or actors[selected].pose~="rover" then selected=first end
+    local a=actors[selected]
+    a.route=a.route or fresh()
+    local r=a.route
+    if r.action then return end
+    if follow and not pressed then
+        if r.state=="Ready" or r.state=="Paused" or r.state=="Finished" then
+            r.action="follow"
+
+        elseif r.state=="Idle" then routeNotice("Press R to record a path first.") end
+        return
+    end
+    if r.state=="Recording" then r.action="finish"
+    elseif r.length==0 then r.action="record" else routeNotice("Use Clear Path before recording a new line.") end
+end
+local function routeMenu(ui)
+    local ids={}
+    for id,a in pairs(actors) do if a.pose=="rover" then ids[#ids+1]=id end end
+    table.sort(ids)
+    if #ids==0 then
+        ui:heading("No moving filmer")
+        ui:label("Quick Drop > VRM Filmer > Board Low Moving")
+        displayOptions(ui)
+        return
+    end
+    local ix=1
+    for j,id in ipairs(ids) do if id==selected then ix=j end end
+    if #ids>1 and ui:button("next","Next filmer") then ix=ix%#ids+1 end
+    selected=ids[ix]
+    local a=actors[selected]
+    a.route=a.route or fresh()
+    local r=a.route
+    local left=leftHand(a.item)
+    ui:heading(string.format("Filmer %d of %d   /   #%s",ix,#ids,tostring(selected)))
+    if left then ui:label("Left Hand") end
+    local status=r.waiting and "Waiting for board" or r.state
+    if r.state=="Recording" then
+        ui:label(string.format("Recording   %.1f m",r.length))
+    elseif r.length>0 then
+        ui:label(string.format("%s   %.1f / %.1f m",status,r.progress,r.length))
+    else
+        ui:label("Idle   /   No path recorded")
+    end
+    if r.length>0 and r.state~="Recording" and ui.bar then ui:bar("Progress",r.progress,0,r.length) end
+    if r.floorStatus then ui:label("Ground: "..r.floorStatus) end
+    if a.leaseError then ui:label("Playback unavailable: "..a.leaseError) end
+    if r.info then ui:label(r.info) end
+    if r.state=="Recording" then
+        if ui:button("stop","Stop Recording [R]") then r.action="finish" end
+    elseif r.length==0 then
+        ui:label("Trace the line you want the filmer to take.")
+        r.ground=ui:toggle("ground","Follow terrain",r.ground~=false)
+        if not r.ground then a.slope=ui:toggle("slope","Record height changes",a.slope==true) end
+        if ui:button("record","Record Path [R]") then r.action="record" end
+    else
+        local active=r.state=="Following" or r.state=="Preview"
+        if active then
+            local mode=r.state=="Preview" and "Preview" or (r.auto and "Independent" or "Your speed")
+            ui:label(string.format("%s   %.1f km/h",mode,r.speed*3.6))
+            if r.waiting then ui:label("Get on your board to continue.") end
+            if ui:button("pause","Pause") then r.action="pause" end
+        else
+            ui:separator()
+            ui:heading("Playback")
+            r.auto=ui:toggle("auto","Independent speed",r.auto)
+            if r.auto then
+                r.pace=math.floor(ui:slider("pace","Speed",r.pace,1,10,"%.0f m/s")+.5)
+                ui:label(string.format("%.1f km/h   /   Moves even if you stop",3.6*r.pace))
+            else
+                ui:label("Matches your speed. Waits while on foot.")
+            end
+            local action=r.auto and "Start Path [S]" or "Start Following [S]"
+            if r.state=="Paused" then action="Resume [S]" end
+            if r.state=="Finished" then action="Run Again [S]" end
+            if ui:button("follow",action) then r.action="follow" end
+            if ui:button("preview","Preview from start (3 m/s)") then r.action="preview" end
+        end
+        ui:separator()
+        if ui:button("rewind","Reset Position") then r.action="reset" end
+        if ui:button("clear","Clear Path") then r.action="clear" end
+    end
+    displayOptions(ui)
+end
+-- Sample by arc length so steering has the same response at any frame rate.
+local function samplePath(r,d)
+    local i=r.cursor
+    while i>2 and r.nodes[i-1].s>d do i=i-1 end
+    while i<#r.nodes and r.nodes[i].s<d do i=i+1 end
+    local a,b=r.nodes[i-1],r.nodes[i]
+    return mix(a,b,(d-(a.s or 0))/(b.s-(a.s or 0)))
+end
+-- Four probes outside the small placement collider. Reject isolated high hits.
+local terrainBudget=0
+local function groundHeight(a,r,x,y,z,travelHeading)
+    if not r.onPath or r.ground==false then
+        r.floorY=nil r.floorS=nil r.floorStatus=nil
+        return y
+    end
+    local cast=reskate.world and reskate.world.raycast
+    local firstProbe=r.floorY==nil
+    local last=r.floorY or y
+    if not cast then r.floorStatus="Unavailable" return y end
+    if r.floorS==r.progress and r.floorY and r.floorStatus=="Tracking" then return last end
+    if terrainBudget<4 then r.floorStatus="Probe limit" r.state="Paused" r.speed=0 return last end
+    terrainBudget=terrainBudget-4
+    local fx,fz=math.sin(travelHeading),math.cos(travelHeading)
+    local scale=a.scale or 1
+    local samples={}
+    local lowerBound=firstProbe and 2.4 or .94
+    local function probe(f,s)
+        local px,pz=x+scale*(fx*f+fz*s),z+scale*(fz*f-fx*s)
+        local ok,hit=pcall(cast,vector.create(px,last+.66,pz),vector.create(px,last-lowerBound-.01,pz))
+        if ok and hit and hit.y>=last-lowerBound and hit.y<=last+.65 then
+            samples[#samples+1]=hit.y
+        elseif not ok then r.castError=tostring(hit) end
+    end
+    probe(.285,0) probe(-.285,0) probe(0,.27) probe(0,-.27)
+    local ds=math.abs(r.progress-(r.floorS or 0))
+    if #samples>=3 then
+        table.sort(samples)
+        local centre=samples[2]
+        if #samples==4 then centre=(centre+samples[3])*.5 end
+        local top=samples[#samples]
+        -- A level board needs clearance for the uphill wheels, even facing downhill.
+        local rise=math.min(.14,(top-centre)*.82)
+        if top-samples[#samples-1]>.19 then
+            rise=math.min(.14,(samples[#samples-1]-centre)*.82)
+        end
+        local target=centre+rise+.008
+        local maxChange=.075+ds*.95
+        if firstProbe or math.abs(target-last)<=math.min(.52,maxChange+.10) then
+            local h=firstProbe and target or last+math.clamp(target-last,-maxChange,maxChange)
+            r.floorY,r.floorS,r.floorStatus=h,r.progress,"Tracking"
+            r.startGroundY=r.startGroundY or h
+            r.hits=(r.hits or 0)+1
+            r.maxRise=math.max(r.maxRise or 0,math.abs(h-r.startGroundY))
+            return h
+        end
+    end
+    r.misses=(r.misses or 0)+1
+    r.floorStatus="No reliable ground"
+    if (firstProbe or ds>.55) and (r.state=="Following" or r.state=="Preview") then
+        r.state="Paused" r.speed=0
+        routeNotice("Paused: check the ground or reset the path.")
+    end
+    return last
+end
+local function routeDiagnostic(a,r,now,ok)
+    local key=r.state..tostring(r.ground)..tostring(showControls)..tostring(ok)..tostring(r.floorStatus)
+    if key==r.logKey and (now<(r.logAt or 0) or r.logS==r.progress) then return end
+    r.logKey,r.logAt,r.logS=key,now+2000,r.progress
+    local report=string.format(
+        "1.4.9-recordfix #%s %s %.2f/%.2fm speed %.2f ground %s hits %d misses %d maxDelta %.2f HUD %s pose %s",
+        tostring(a.id),r.state,r.progress,r.length,r.speed,r.ground==false and "off" or r.floorStatus or "idle",
+        r.hits or 0,r.misses or 0,r.maxRise or 0,tostring(showControls),tostring(ok)).." "..tostring(r.castError or r.info or "")
+    pcall(reskate.storage.set,"board_low_last",report)
+    if r.progress>0 then pcall(reskate.storage.set,"board_low_run",report) end
+end
+
+-- Capture the skater independently of the NPC physics lease.
+local function captureRoute(a)
+    local r=a.route
+    if not r then return end
+    if r.action=="clear" then
+        a.route=fresh()
+        return
+    end
+    if r.action~="record" and r.state~="Recording" then return end
+    local root=reskate.skater.position()
+    if not root then return end
+    local p=point(root.x,root.y,root.z)
+    if r.action=="record" then
+        r.nodes={point(p.x,p.y,p.z)}
+        r.raw,r.state,r.slope=p,"Recording",a.slope
+        r.onPath=false
+        r.info=nil
+        routeNotice("Recording path. Press R to stop.")
+    else
+        record(r,p,r.action=="finish")
+    end
+    r.action=nil
+end
+local function rover(a,m,player,now,actual)
+    if not a.route then a.route=fresh() end
+    local r=a.route
+    local root=reskate.skater.position()
+    if not root then r.last=nil return end
+    local p=point(root.x,root.y,root.z)
+    local action=r.action
+    if action then
+        r.action,r.info=nil,nil
+        if action=="reset" then rewind(r)
+        elseif action=="pause" then r.state="Paused" r.speed=0
+        elseif action=="follow" or action=="preview" then
+            if r.progress>=r.length or action=="preview" then rewind(r) end
+            r.last=nil
+            r.onPath=true
+            if action=="follow" then routeNotice(r.auto and ("Independent: "..r.pace.." m/s") or "Following your speed") end
+            r.state=action=="preview" and "Preview" or "Following"
+        end
+    end
+    local q=advanceRoute(r,p,now)
+    local x,y,z=a.origin.x,a.origin.y,a.origin.z
+    if r.onPath and q then
+        x,z=q.x,q.z
+        y=(r.ground~=false or r.slope) and q.y or r.nodes[1].y
+    end
+    local left=leftHand(a.item)
+    local side=left and -1 or 1
+    local deckOffset=.449480772*side
+    local board=a.dropYaw or actual
+    if r.onPath and r.length>0 then
+        local u=samplePath(r,math.max(0,r.progress-.18))
+        local v=samplePath(r,math.min(r.length,r.progress+.18))
+        if distance2(u,v)<.001 then u,v=r.nodes[r.cursor-1],r.nodes[r.cursor] end
+        board=wrap(math.atan2(v.x-u.x,v.z-u.z)-deckOffset)
+    end
+    y=groundHeight(a,r,x,y,z,board+deckOffset)
+    if r.onPath and r.ground~=false and r.floorY==nil and r.floorStatus=="No reliable ground" then
+        -- Wait for map collision at the path start before moving away from the placed position.
+        x,y,z=a.origin.x,a.origin.y,a.origin.z
+        board=a.dropYaw or actual
+    end
+    local dx,dz=player.x+.055*track.fx-x,player.z+.055*track.fz-z
+    local range=math.sqrt(dx*dx+dz*dz)
+    local dt=math.clamp((now-(a.roverTime or now-16))*.001,0,.05)
+    a.roverTime=now
+    local yaw=a.roverYaw or actual
+    if range>.35 then
+        local desired=math.atan2(dx,dz)+side*math.asin(math.min(.65,.33*(a.scale or 1)/range))
+        yaw=wrap(yaw+math.clamp(wrap(desired-yaw)*(1-math.exp(-dt/.058)),-8*dt,8*dt))
+    end
+    local pitch=math.clamp(math.atan2(player.y+(track.source=="hips" and -.95 or 0)-y,math.max(1,range)),-rad(10),rad(10))
+    a.tilt=a.tilt+(pitch-a.tilt)*(1-math.exp(-dt/.12))
+    local sy,cy=math.sin(yaw*.5),math.cos(yaw*.5)
+    local sx,cx=math.sin(-a.tilt*.5),math.cos(a.tilt*.5)
+    local ok,why=O.pose(a.id,vector.create(x,y,z),{cy*sx,sy*cx,-sy*sx,cy*cx},board)
+    if ok then if r.info=="Board not ready" then r.info=nil end a.roverYaw=yaw a.raised=true
+    else r.info=tostring(why or "Motion unavailable") end
+    routeDiagnostic(a,r,now,ok)
+end
+if reskate.menu and reskate.menu.panel then reskate.menu.panel("Board Low Moving",routeMenu) end
+reskate.on("level_unloading",function() selected=nil rDown=false sDown=false reset() level=nil scanAt=0 end)
+
+reskate.on("draw",function(d)
+    if not showControls then return end
+    local id
+    for k,a in pairs(actors) do
+        if a.pose=="rover" then
+            if k==selected then id=k break end
+            if not id or k<id then id=k end
+        end
+    end
+    if not id or not gameplayVisible() then return end
+    local r=actors[id].route
+    local state=r and r.state or "Idle"
+    local record=state=="Recording" and "Stop recording" or "Record path"
+    local start="Start following"
+    if r and r.length>0 and state~="Recording" then
+        record="Record (clear path first)"
+        if r.auto then start="Start path" end
+        if state=="Paused" then start="Resume" end
+        if state=="Finished" then start="Run again" end
+        if state=="Following" then start=r.waiting and "Follow (waiting)" or (r.auto and "Running" or "Following") end
+        if state=="Preview" then start="Preview active" end
+    end
+    local screen=d:size()
+    local scale=math.min(screen.x/1920,screen.y/1080)
+    if scale<=0 then return end
+    local function pt(x,y) return vector.create((112+x)*scale,screen.y*.5+(y-53)*scale,0) end
+    d:rect(pt(0,0),pt(272,106),{fill=true,rounding=9*scale,colour="#10151DE6"})
+    d:text(pt(15,10),"BOARD LOW MOVING",{size=16*scale,colour="#FFAC60"})
+    local function row(y,key,label,enabled)
+        d:rect(pt(14,y),pt(41,y+26),{fill=true,rounding=4*scale,colour=enabled and "#FFAB5C" or "#808894"})
+        d:text(pt(27.5,y+3),key,{align="centre",size=18*scale,colour="#111720"})
+        d:text(pt(52,y+3),label,{size=18*scale,colour=enabled and "#FFFFFF" or "#C4CBD4"})
+    end
+    row(36,"R",record,state=="Idle" or state=="Recording")
+    row(68,"S",start,state=="Ready" or state=="Paused" or state=="Finished")
+end)
+
+
+
 local function aim(a,player,now,lead)
     if now<a.tryAt then return end
     if not a.owned then
         local ok,why=O.physics(a.id,{dynamic=false,surface=false})
-        if not ok then a.tryAt=now+1800 note(a,tostring(why)) return end
+        if not ok then
+            a.leaseError=tostring(why)
+            a.tryAt=now+1800
+            note(a,a.leaseError)
+            return
+        end
+        a.leaseError=nil
         a.owned=true
         a.tryAt=now+60
         return
@@ -391,11 +819,12 @@ local function aim(a,player,now,lead)
     if not m then free(a) return end
     local prev=a.native
     a.native=nil
-    if m.editing then a.origin=nil a.prevTime=nil a.panTime=nil return end
+    if m.editing then if a.route then a.route.last=nil end a.origin=nil a.prevTime=nil a.panTime=nil return end
     local p=m.position
     -- Standing torso motion includes a tilt compensation offset. Never use it as a placement edit.
-    if not a.origin or m.generation~=a.gen or m.edit_revision~=a.anchorRevision or (not standing[a.item] and
+    if not a.origin or m.generation~=a.gen or m.edit_revision~=a.anchorRevision or (a.pose~="rover" and not standing[a.item] and
         (p.x-a.origin.x)^2+(p.y-a.origin.y)^2+(p.z-a.origin.z)^2>.0001) then
+        if a.pose=="rover" then a.roverYaw=nil a.roverTime=nil end
         a.origin,a.gen,a.anchorRevision=p,m.generation,m.edit_revision
         a.pending,a.lastPose=nil,nil
         prev=nil a.panTime=nil
@@ -408,13 +837,14 @@ local function aim(a,player,now,lead)
     end
     local dx,dz=player.x-a.origin.x,player.z-a.origin.z
     local distance=dx*dx+dz*dz
-    if distance<.04 or distance>cfg.range^2 then return end
+    if a.pose~="rover" and (distance<.04 or distance>cfg.range^2) then return end
     local q=m.rotation
     local n=math.sqrt(q[1]^2+q[2]^2+q[3]^2+q[4]^2)
     if n<.9 or n>1.1 then return end
     local x,y,z,w=q[1]/n,q[2]/n,q[3]/n,q[4]/n
     local actual=math.atan2(2*(w*y+x*z),1-2*(y*y+x*x))
 
+    if a.pose=="rover" then return rover(a,m,player,now,actual) end
     local observed=math.asin(math.clamp(2*(y*z-w*x),-1,1))
     local allowed=O.aim and a.raised and 5.25 or .5
     if x*x+z*z>math.sin(rad(allowed))^2 then note(a,"tilted placement skipped") return end
@@ -479,7 +909,7 @@ local function aim(a,player,now,lead)
             if paired then a.maxStep=math.max(a.maxStep,math.abs(deg(wrap(a.native.x-prev.x)))) end
         else a.failed=a.failed+1 end
         if now>=a.reportAt then
-            local line=string.format("0.6.21 %s native mean/max %.2f/%.2f ticks %d refused %d moving %d pitch %.2f",
+            local line=string.format("0.6.24 %s native mean/max %.2f/%.2f ticks %d refused %d moving %d pitch %.2f",
                 tostring(a.id),a.sum/a.n,a.peak,a.count,a.failed,a.moving,deg(a.native and a.native.y or 0))
             line=line..string.format(" tiltMin %.2f tiltMax %.2f seenMax %.2f",deg(a.tiltMin),deg(a.tiltMax),deg(a.seenMax))
             line=line..string.format(" cmdMean %.2f gap %.2f/%.2f pairs %d stepMax %.2f movingMean %.2f",
@@ -498,7 +928,7 @@ local function aim(a,player,now,lead)
         a.pending=nil
     end
     if now>=a.reportAt then
-        local line=string.format("0.6.21 %s move mean/max %.2f/%.2f moving %d/%d sent %d failed %d held %d/%d goal %.1f actual %.1f",
+        local line=string.format("0.6.24 %s move mean/max %.2f/%.2f moving %d/%d sent %d failed %d held %d/%d goal %.1f actual %.1f",
             tostring(a.id),a.sum/a.n,a.peak,a.moving,a.n,a.count,a.failed,a.held,a.checked,deg(target),deg(actual))
         local function mean(sum,n)
             if n==0 then return "-" end
@@ -578,6 +1008,11 @@ local function tick()
     local now=reskate.time.now()
     if now>=scanAt then scanAt=now+300 scan(now) end
     if not next(actors) then return end
+    terrainBudget=60
+    recordKey()
+    for _,actor in pairs(actors) do
+        if actor.pose=="rover" then captureRoute(actor) end
+    end
     local joint=reskate.skater.joint and reskate.skater.joint("hips")
     local player=joint and joint.position or reskate.skater.position()
     if not player then track={} return end
@@ -589,7 +1024,7 @@ local function tick()
     for _,a in pairs(actors) do
 
         local ok,c=pcall(aim,a,player,now,lead)
-        if actors[a.id] and not a.visualError then
+        if a.pose~="rover" and actors[a.id] and not a.visualError then
             local worked,err=pcall(visual,a,player,now)
             if not worked then detach(a) a.visualError=true note(a,tostring(err)) end
         end

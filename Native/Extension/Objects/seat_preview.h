@@ -4,6 +4,10 @@
 #include <cstdint>
 namespace dingosdk::profile_runtime {
 inline constexpr const char* seat_pairs[][2]={
+{"own_bkvrmfilmer_vf_roverfixed","own_bkvrmfilmer_vf_rover"},
+{"own_bkvrmfilmer_vf_roverlfixed","own_bkvrmfilmer_vf_roverl"},
+{"own_bkvrmfilmer_vf_roverlfixed_led","own_bkvrmfilmer_vf_roverl_led"},
+{"own_bkvrmfilmer_vf_roverfixed_led","own_bkvrmfilmer_vf_rover_led"},
 {"own_bkvrmfilmer_vf_highfixed","own_bkvrmfilmer_vf_high"},
 {"own_bkvrmfilmer_vf_highfixed_led","own_bkvrmfilmer_vf_high_led"},
 {"own_bkvrmfilmer_vf_highhand","own_bkvrmfilmer_vf_highphone"},
@@ -21,6 +25,8 @@ inline constexpr const char* seat_pairs[][2]={
         {"own_bkvrmfilmer_vf_restfixed","own_bkvrmfilmer_vf_rest"},
         {"own_bkvrmfilmer_vf_restfixed_led","own_bkvrmfilmer_vf_rest_led"}};
 inline const char* filmer_lower(std::string_view item){
+if(item=="own_bkvrmfilmer_vf_roverlfixed" || item=="own_bkvrmfilmer_vf_roverlfixed_led") return "own_bkvrmfilmer_vf_roverllegs";
+if(item=="own_bkvrmfilmer_vf_roverfixed" || item=="own_bkvrmfilmer_vf_roverfixed_led") return "own_bkvrmfilmer_vf_roverlegs";
 if(item=="own_bkvrmfilmer_vf_highfixed" || item=="own_bkvrmfilmer_vf_highfixed_led" || item=="own_bkvrmfilmer_vf_highhand") return "own_bkvrmfilmer_vf_highlegs";
 if(item=="own_bkvrmfilmer_vf_leftfixed" || item=="own_bkvrmfilmer_vf_leftfixed_led" || item=="own_bkvrmfilmer_vf_lefthand") return "own_bkvrmfilmer_vf_leftlegs";
 if(item=="own_bkvrmfilmer_vf_rightfixed" || item=="own_bkvrmfilmer_vf_rightfixed_led" || item=="own_bkvrmfilmer_vf_righthand") return "own_bkvrmfilmer_vf_rightlegs";

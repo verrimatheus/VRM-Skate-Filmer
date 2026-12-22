@@ -2,20 +2,20 @@
 
 # VRM Skate Filmer
 
-[![DOWNLOAD RESKATE.DLL HERE](images/download-reskate.png)](https://github.com/verrimatheus/VRM-Skate-Filmer/releases/download/v0.6.21/ReSkate.dll)
+[![DOWNLOAD RESKATE.DLL HERE](images/download-reskate.png)](https://github.com/verrimatheus/VRM-Skate-Filmer/releases/download/v0.6.25/ReSkate.dll)
 
 Place a filmer beside a ledge, on a stair set or at the end of a line. The filmer follows your skater with a fisheye camera or an iPhone and appears in gameplay and replays. You control the replay camera and recording.
 
 ![Four VRM filmers tracking a skater in daylight and at night](images/preview.gif)
 
-**[Download ReSkate.dll](https://github.com/verrimatheus/VRM-Skate-Filmer/releases/download/v0.6.21/ReSkate.dll)** · [Release notes and checksum](https://github.com/verrimatheus/VRM-Skate-Filmer/releases/tag/v0.6.21)
+**[Download ReSkate.dll](https://github.com/verrimatheus/VRM-Skate-Filmer/releases/download/v0.6.25/ReSkate.dll)** · [Release notes and checksum](https://github.com/verrimatheus/VRM-Skate-Filmer/releases/tag/v0.6.25)
 
-> **You need both downloads.** This GitHub release provides VRM Filmer Native **0.6.21** for **ReSkate 20261215** and includes **Animator Studio 2.1.7**. Install **VRM Skate Filmer 1.3.4** separately through the launcher or from Thunderstore for the Quick Drop models and Lua controller.
+> **You need both downloads.** This GitHub release provides VRM Filmer Native **0.6.25** for **ReSkate 20261215** and includes **Animator Studio 2.1.7** and **Replay Plus 1.3.3**. Install **VRM Skate Filmer 1.4.9** separately through the launcher or from Thunderstore for the Quick Drop models and Lua controller.
 
 ## Installation
 
 1. Close the game and launcher. Back up the original `ReSkate.dll` in your ReSkate folder.
-2. **[DOWNLOAD RESKATE.DLL HERE](https://github.com/verrimatheus/VRM-Skate-Filmer/releases/download/v0.6.21/ReSkate.dll)** (VRM Filmer Native 0.6.21).
+2. **[DOWNLOAD RESKATE.DLL HERE](https://github.com/verrimatheus/VRM-Skate-Filmer/releases/download/v0.6.25/ReSkate.dll)** (VRM Filmer Native 0.6.25).
 3. Replace the existing `ReSkate.dll` in your ReSkate folder with the downloaded file.
 4. Open the launcher and disable automatic ReSkate updates to prevent it from restoring the standard DLL. Check compatibility before updating manually.
 5. Install VRM Skate Filmer through the launcher or extract this ZIP to `Mods/verrimm-VRM_Skate_Filmer`. Remove the older standalone `verrimm-VRM_Filmer_Controller` if installed.
@@ -41,9 +41,18 @@ Choose **LED OFF** for the standard fisheye camera, **LED ON** for a camera ligh
 
 Seated filmers turn up to 60° to either side while keeping their legs planted. The camera tilts up to 10° above or below level to follow tricks and changes in elevation.
 
-## What's new in 1.3.4
+## Board Low Moving
 
-Eye Level pivots with both feet on the ground when you pass within 4 metres and resumes stepping once you move beyond 5 metres. Some foot sliding is intentional so the filmer can keep up during close passes. Standing filmers also keep a stable aiming reference as the camera tilts.
+Choose **Board Low Moving** or **Board Low Moving – Left Hand**. Both support LED ON and OFF. Select the filmer in the plugin panel if you placed several.
+
+1. Leave Quick Drop and go to the starting point for the filmer. Press **R**, trace the camera route, then press **R** again. The route uses the coordinates you recorded.
+2. Use **Preview** to check the line at 3 m/s. **Follow terrain** adjusts height on slopes and pauses if ground detection fails.
+3. Return to your own starting point and press **S**. The filmer matches your horizontal speed and waits while you walk. Enable **Independent speed** for a constant pace from 1 to 10 m/s.
+4. Pause in the panel and press **S** to resume. Use **Clear Path** to record another line. Leaving the map clears your routes.
+
+Toggle **Show R/S controls** to hide the gameplay hints. They hide automatically in replays. Open Replay Plus with **F10** in the replay editor.
+
+**Using VRM Quick Drop Scale?** Update it to **0.13.6** so it leaves filmer physics to the tracking controller.
 
 ## Inspect the source
 
@@ -66,6 +75,8 @@ To build from source, clone this repository and open an x64 Visual Studio 2022 D
 The script downloads the pinned upstream source, applies the patch, builds the runtime and runs the tests. The DLL is written to `upstream/build/vrm061/ReSkate.dll`.
 
 ## Credits
+
+- **vraxa** — [Replay Plus 1.3.3 and Replay Shake](https://github.com/vraxa/replay-plus/tree/v1.3.3), integrated from commit 0853145f3617750786b816185f24dc2bec03bcaa.
 
 - **verrimm** — ReSkate integration, tracking and controller.
 - **Bobeagle 2.0** — original poses and inspiration from [Insecure Filmer for Skater XL](https://mod.io/g/skaterxl/m/bobeagle-20-insecurefilmer-filmer-dlc-for-xl).

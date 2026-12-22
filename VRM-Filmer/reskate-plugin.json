@@ -7,6 +7,10 @@
     "objects.physics",
     "skater.read",
     "storage",
-    "world.entities"
+    "world.entities",
+    "menu",
+    "input",
+    "overlay",
+    "world.raycast"
   ]
 }
