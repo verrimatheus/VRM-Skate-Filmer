@@ -1,21 +1,21 @@
-![Skate Filmer by verrimm - Quick Drop filmers with cameras and phones](images/skate-filmer.jpeg)
+[![Skate Filmer by verrimm - Quick Drop filmers with cameras and phones](images/skate-filmer.jpeg)](https://github.com/verrimatheus/VRM-Skate-Filmer/releases/tag/v0.6.25)
 
 # VRM Skate Filmer
 
-[![DOWNLOAD RESKATE.DLL HERE](images/download-reskate.png)](https://github.com/verrimatheus/VRM-Skate-Filmer/releases/download/v0.6.25/ReSkate.dll)
+[![DOWNLOAD RESKATE.DLL HERE](images/download-reskate.png)](https://github.com/verrimatheus/VRM-Skate-Filmer/releases/tag/v0.6.25)
 
 Place a filmer beside a ledge, on a stair set or at the end of a line. The filmer follows your skater with a fisheye camera or an iPhone and appears in gameplay and replays. You control the replay camera and recording.
 
 ![Four VRM filmers tracking a skater in daylight and at night](images/preview.gif)
 
-**[Download ReSkate.dll](https://github.com/verrimatheus/VRM-Skate-Filmer/releases/download/v0.6.25/ReSkate.dll)** · [Release notes and checksum](https://github.com/verrimatheus/VRM-Skate-Filmer/releases/tag/v0.6.25)
+**[Direct download · ReSkate.dll](https://github.com/verrimatheus/VRM-Skate-Filmer/releases/download/v0.6.25/ReSkate.dll)** · [Release v0.6.25 and checksum](https://github.com/verrimatheus/VRM-Skate-Filmer/releases/tag/v0.6.25)
 
 > **You need both downloads.** This GitHub release provides VRM Filmer Native **0.6.25** for **ReSkate 20261215** and includes **Animator Studio 2.1.7** and **Replay Plus 1.3.3**. Install **VRM Skate Filmer 1.4.9** separately through the launcher or from Thunderstore for the Quick Drop models and Lua controller.
 
 ## Installation
 
 1. Close the game and launcher. Back up the original `ReSkate.dll` in your ReSkate folder.
-2. **[DOWNLOAD RESKATE.DLL HERE](https://github.com/verrimatheus/VRM-Skate-Filmer/releases/download/v0.6.25/ReSkate.dll)** (VRM Filmer Native 0.6.25).
+2. Open **[VRM Filmer Native v0.6.25](https://github.com/verrimatheus/VRM-Skate-Filmer/releases/tag/v0.6.25)** and select **ReSkate.dll** under **Assets**.
 3. Replace the existing `ReSkate.dll` in your ReSkate folder with the downloaded file.
 4. Open the launcher and disable automatic ReSkate updates to prevent it from restoring the standard DLL. Check compatibility before updating manually.
 5. Install VRM Skate Filmer through the launcher or extract this ZIP to `Mods/verrimm-VRM_Skate_Filmer`. Remove the older standalone `verrimm-VRM_Filmer_Controller` if installed.
