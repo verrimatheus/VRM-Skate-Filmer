@@ -9,7 +9,7 @@ git -c core.autocrlf=false checkout --detach 6f9a006aaa531ffbd03857deb4c97387df7
 if($LASTEXITCODE){throw 'Checkout failed'}
 git -c core.autocrlf=false apply --whitespace=nowarn "$PSScriptRoot/native.patch"
 if($LASTEXITCODE){throw 'Patch failed'}
-cmake -S . -B build/vrm061 -G Ninja -DCMAKE_BUILD_TYPE=Release -DDINGOSDK_VERSION=20261215 -DDINGOSDK_MOD_ID=VRMFilmer "-DDINGOSDK_MOD_NAME=VRM Skate Filmer" "-DDINGOSDK_MOD_VERSION=0.6.25" -DDINGOSDK_LAUNCHER_AUTO_UPDATE=OFF -DDINGOSDK_BUILD_REPLAY_SHAKE_TESTS=ON -DDINGOSDK_BUILD_REPLAY_SHAKE_TESTS=ON -DDINGOSDK_BUILD_PLUGIN_TESTS=ON -DDINGOSDK_BUILD_PARK_EDITOR_TESTS=ON
+cmake -S . -B build/vrm061 -G Ninja -DCMAKE_BUILD_TYPE=Release -DDINGOSDK_VERSION=20261215 -DDINGOSDK_MOD_ID=VRMFilmer "-DDINGOSDK_MOD_NAME=VRM Skate Filmer" "-DDINGOSDK_MOD_VERSION=0.6.26" -DDINGOSDK_LAUNCHER_AUTO_UPDATE=OFF -DDINGOSDK_BUILD_REPLAY_SHAKE_TESTS=ON -DDINGOSDK_BUILD_REPLAY_SHAKE_TESTS=ON -DDINGOSDK_BUILD_PLUGIN_TESTS=ON -DDINGOSDK_BUILD_PARK_EDITOR_TESTS=ON
 if($LASTEXITCODE){throw 'Configuration failed'}
 cmake --build build/vrm061 --config Release --parallel $Jobs --target dingosdk_replay_plus_tests dingosdk_replay_shake_tests dingosdk_object_categories_tests dingosdk_placement_aim_tests dingosdk_plugin_tests dingosdk_runtime
 if($LASTEXITCODE){throw 'Build failed'}

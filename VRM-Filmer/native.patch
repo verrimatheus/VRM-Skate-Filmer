@@ -44,13 +44,44 @@ index 49ae285f..73d06c35 100644
  void register_plugin_commands(Commands &);
  // Runtime adapters. Invoked only by the verified game-thread dispatcher.
 diff --git a/Extension/Objects/Test/object_categories_tests.cpp b/Extension/Objects/Test/object_categories_tests.cpp
-index 7d6d8162..46b6fb0a 100644
+index 7d6d8162..9c3bbeb6 100644
 --- a/Extension/Objects/Test/object_categories_tests.cpp
 +++ b/Extension/Objects/Test/object_categories_tests.cpp
-@@ -19,6 +19,26 @@ const dingosdk::objects::BrowserCategory* find(const std::vector<dingosdk::objec
+@@ -3,6 +3,7 @@
+ #include "Extension/Objects/object_categories.h"
+ #include "Engine/Vfs/content_cache.h"
+ #include <iostream>
++#include "Extension/Objects/seat_preview.h"
+ 
+ namespace {
+ int failures = 0;
+@@ -19,6 +20,49 @@ const dingosdk::objects::BrowserCategory* find(const std::vector<dingosdk::objec
  
  int main() {
      using namespace dingosdk;
++    {
++        content_cache::Catalogs c;
++        c.available = true;
++        c.object_categories = {{"category_vrmfilmer", "VRM", "", 1, true, {}}};
++        std::vector<objects::InstalledObject> added;
++        for (std::string id : {"carry","squat","kneel","ledge","ride","casual"}) {
++            c.object_categories.front().groups.push_back({id,id,0});
++            std::string base = "own_bkvrmfilmer_vf_" + id;
++            for (std::string suffix : {"","legs","fixed"}) {
++                auto key = base + suffix;
++                c.mod_objects[key] = Json{{"group", id}};
++                added.push_back({key,"vrm",key});
++            }
++            auto lower = profile_runtime::filmer_lower(base+"fixed");
++            check(lower && lower==base+"legs", "studio lower body");
++            check(!profile_runtime::filmer_lower(base+"legs"), "no recursive placement");
++            check(profile_runtime::studio_rig(base+"fixed")->board == (id=="ride"), "moving board only");
++        }
++        auto layout = objects::browser_layout(added,c);
++        check(layout.size()==1 && layout.front().tiles.size()==6, "six studio tiles");
++        for (const auto& cat : layout) for (const auto& tile : cat.tiles)
++            check(tile.items==std::vector<std::string>{"own_bkvrmfilmer_vf_"+tile.id+"fixed"}, "only placeable studio poses");
++    }
 +    {
 +        content_cache::Catalogs c;
 +        c.available=true;
@@ -74,7 +105,7 @@ index 7d6d8162..46b6fb0a 100644
      content_cache::Catalogs catalogs;
      catalogs.available = true;
      catalogs.items["own_bkramps_aframe_long_00001"] = Json{{"title", "A Frame, Long"}, {"group", "qdparent_aframe"}};
-@@ -136,6 +156,18 @@ int main() {
+@@ -136,6 +180,18 @@ int main() {
          check(unchanged("not json"), "a file that is not JSON is refused");
      }
  
@@ -260,7 +291,7 @@ index 4846e698..9cc60e07 100644
      if (item == cosmetic_runtime().items.end() || !item->second.build_kit) {
          dingosdk::logging::event(dingosdk::logging::Channel::objects, dingosdk::Json{{"event", "local_placement_restore_missing_item"}, {"item", object->item}}.dump().c_str());
 diff --git a/Extension/Objects/network_object_runtime.cpp b/Extension/Objects/network_object_runtime.cpp
-index 191e450e..c88d2bcd 100644
+index 191e450e..f003175d 100644
 --- a/Extension/Objects/network_object_runtime.cpp
 +++ b/Extension/Objects/network_object_runtime.cpp
 @@ -1,3 +1,6 @@
@@ -289,7 +320,7 @@ index 191e450e..c88d2bcd 100644
      std::optional<Key> move_cursor;
      std::optional<Key> dirty_cursor;
      std::map<Key, profile::PlacedObject> stage; // also in `desired`
-@@ -345,10 +351,134 @@ bool network_object_observe(std::uint64_t entity, const profile::PlacedObject &o
+@@ -345,10 +351,135 @@ bool network_object_observe(std::uint64_t entity, const profile::PlacedObject &o
      }
      return false;
  }
@@ -301,7 +332,7 @@ index 191e450e..c88d2bcd 100644
 +    auto want=s.desired.find(key);
 +    if(it==s.live.end() || want==s.desired.end() || it->second.delete_sent || it->second.applied!=want->second) return false;
 +    auto& live=it->second;
-+    if(live.applied.item!="own_bkvrmfilmer_vf_roverlegs" && live.applied.item!="own_bkvrmfilmer_vf_roverllegs") return false;
++    if(live.applied.item!="own_bkvrmfilmer_vf_ridelegs" && live.applied.item!="own_bkvrmfilmer_vf_roverlegs" && live.applied.item!="own_bkvrmfilmer_vf_roverllegs") return false;
 +    auto visual=live.applied;
 +    visual.position=p;
 +    visual.rotation=q;
@@ -319,7 +350,8 @@ index 191e450e..c88d2bcd 100644
 +    if(it==s.live.end() || want==s.desired.end() || it->second.delete_sent || it->second.applied!=want->second) return 0;
 +    auto& live=it->second;
 +    const auto& obj=live.applied;
-+    if(obj.item!="own_bkvrmfilmer_vf_highlegs" && obj.item!="own_bkvrmfilmer_vf_leftlegs" && obj.item!="own_bkvrmfilmer_vf_rightlegs") return 0;
++    const auto* rig = studio_rig(obj.item);
++    if(!(rig && rig->standing) && obj.item!="own_bkvrmfilmer_vf_highlegs" && obj.item!="own_bkvrmfilmer_vf_leftlegs" && obj.item!="own_bkvrmfilmer_vf_rightlegs") return 0;
 +    const double u=std::clamp((6.-range)/4.,0.,1.);
 +    const double nearWeight=u*u*(3-2*u);
 +    auto& st=live.stance;
@@ -374,7 +406,7 @@ index 191e450e..c88d2bcd 100644
 +    }
 +    st=next;
 +    yaw=st.constrain(yaw);
-+    return 1.075*obj.scale;
++    return (rig ? rig->waist : 1.075)*obj.scale;
 +}
  void update_network_objects() {
      auto &s = network_objects_detail::state();
@@ -424,7 +456,7 @@ index 191e450e..c88d2bcd 100644
      if (!s.creating && s.live.empty() && s.desired.empty()) {
          s.status = "0 remote objects synced.";
          network_objects_detail::creates_pending.store(false, std::memory_order_release);
-@@ -500,7 +630,11 @@ void update_network_object_moves() {
+@@ -500,7 +631,11 @@ void update_network_object_moves() {
          if (!live.delete_sent && wanted != s.desired.end() && wanted->second.item == live.applied.item &&
              (wanted->second != live.applied || now >= live.refresh)) {
              try {
@@ -438,7 +470,7 @@ index 191e450e..c88d2bcd 100644
                  live.refresh = now + 10000;
              } catch (...) {
 diff --git a/Extension/Objects/object_categories.cpp b/Extension/Objects/object_categories.cpp
-index f7fd4b80..0f814b3a 100644
+index f7fd4b80..e0aab20e 100644
 --- a/Extension/Objects/object_categories.cpp
 +++ b/Extension/Objects/object_categories.cpp
 @@ -1,3 +1,4 @@
@@ -457,10 +489,11 @@ index f7fd4b80..0f814b3a 100644
      if (!records.contains(id)) return {};
      const auto& item = records.at(id);
      if (!item.is_object() || !item.contains("group") || !item.at("group").is_string()) return {};
-@@ -37,6 +42,9 @@ std::vector<BrowserCategory> browser_layout(const std::vector<InstalledObject>&
+@@ -37,6 +42,10 @@ std::vector<BrowserCategory> browser_layout(const std::vector<InstalledObject>&
      struct Entry { int rank; BrowserCategory category; };
      std::map<std::string, Entry> categories;
      for (const auto& object : objects) {
++        if (const auto* rig = profile_runtime::studio_rig(object.key); rig && object.key == rig->lower) continue;
 +        if (object.key=="own_bkvrmfilmer_vf_roverllegs" || object.key=="own_bkvrmfilmer_vf_roverlegs" || object.key=="own_bkvrmfilmer_vf_highstep" || object.key=="own_bkvrmfilmer_vf_highlegs" || object.key=="own_bkvrmfilmer_vf_leftlegs" || object.key=="own_bkvrmfilmer_vf_rightlegs" || object.key=="own_bkvrmfilmer_vf_sitlegs" || object.key=="own_bkvrmfilmer_vf_restlegs") continue;
 +        if (const auto* fixed = profile_runtime::articulated_seat(object.key);
 +            fixed && catalogs.mod_objects.contains(fixed)) continue;
@@ -508,18 +541,19 @@ index 00000000..c6eaf186
 +}
 +}
 diff --git a/Extension/Objects/placement_physics.cpp b/Extension/Objects/placement_physics.cpp
-index e18f5162..2308b354 100644
+index e18f5162..5522ec33 100644
 --- a/Extension/Objects/placement_physics.cpp
 +++ b/Extension/Objects/placement_physics.cpp
-@@ -1,4 +1,7 @@
+@@ -1,4 +1,8 @@
 +#include "rover_heading.h"
++#include "seat_preview.h"
  #include "placement_physics.h"
 +#include "placement_aim.h"
 +#include <chrono>
  #include <Windows.h>
  #include "Engine/Core/Hooks/hooks.h"
  #include "Engine/Game/Build/20260929/local_placements.h"
-@@ -25,6 +28,7 @@
+@@ -25,6 +29,7 @@
  // (its body and transform). The server copy is written only by server_tick, from the server park
  // tick (local_park_rotation.cpp park_tick_hook): it mirrors a moving object's pose and carries out
  // the restores the client side queues. Both hold native_mutex, which orders ReSkate's own state.
@@ -527,13 +561,14 @@ index e18f5162..2308b354 100644
  namespace dingosdk::placement_physics {
  namespace {
  using namespace profile_runtime;
-@@ -46,6 +50,15 @@ struct Lease {
+@@ -46,6 +51,16 @@ struct Lease {
      Pose pose{};
      // The pose in the park's layout: where it was claimed, or where an edit put it. A released object
      // goes back to it, so physics never changes a saved layout.
 +    placement_aim::State tracking{};
 +    std::chrono::steady_clock::time_point aimed_at{};
 +    bool aimed_this_tick{};
++    const profile_runtime::StudioRig* studio{};
 +    bool split_board{};
 +    bool left_board{}; bool moving_filmer{};
 +    // A motion read updates pose. Keep the accepted command separate so the
@@ -543,7 +578,7 @@ index e18f5162..2308b354 100644
      Pose fixed_pose{};
      bool editing{};
      std::uint64_t edit_until{}, edit_revision{};
-@@ -344,7 +357,7 @@ placement_adapters::Inbox receive_edits() {
+@@ -344,7 +359,7 @@ placement_adapters::Inbox receive_edits() {
          if (at == s.leases.end() || !current(id, at->second))
              continue;
          auto& lease = at->second;
@@ -552,17 +587,18 @@ index e18f5162..2308b354 100644
              lease.fixed_pose = lease.pose;
          lease.editing = true;
          s.motion(&lease.body, abi::motion_fixed);
-@@ -450,6 +463,9 @@ std::string configure(std::uintptr_t base, std::string_view plugin, std::uint64_
+@@ -450,6 +465,10 @@ std::string configure(std::uintptr_t base, std::string_view plugin, std::uint64_
          Lease lease;
          lease.owner = plugin;
          lease.token = row->token;
 +        lease.left_board = row->object.item == "own_bkvrmfilmer_vf_roverlfixed" || row->object.item == "own_bkvrmfilmer_vf_roverlfixed_led";
-+        lease.split_board = lease.left_board || row->object.item == "own_bkvrmfilmer_vf_roverfixed" || row->object.item == "own_bkvrmfilmer_vf_roverfixed_led";
++        lease.studio = profile_runtime::studio_rig(row->object.item);
++        lease.split_board = (lease.studio && lease.studio->board) || lease.left_board || row->object.item == "own_bkvrmfilmer_vf_roverfixed" || row->object.item == "own_bkvrmfilmer_vf_roverfixed_led";
 +        lease.moving_filmer = lease.split_board || row->object.item == "own_bkvrmfilmer_vf_rover";
          lease.map_generation = placements_runtime().map_generation;
          lease.server = row->entity;
          lease.client = at->second;
-@@ -540,6 +556,59 @@ std::optional<plugins::ObjectMotion> sample(std::string_view plugin, std::uint64
+@@ -540,6 +559,60 @@ std::optional<plugins::ObjectMotion> sample(std::string_view plugin, std::uint64
              return std::nullopt;
      return result;
  }
@@ -590,7 +626,8 @@ index e18f5162..2308b354 100644
 +    if (!placement_aim::advance(next, target[0]-anchor[8], target[1]-anchor[9], target[2]-anchor[10],
 +                                pivot[0], pivot[1], pivot[2], dt)) return std::nullopt;
 +    if (!std::isfinite(tilt) || std::abs(tilt) > .174532926) return std::nullopt;
-+    const double waist=profile_runtime::turn_legs(id,next.yaw,dt,std::hypot(target[0]-anchor[8],target[2]-anchor[10]),std::atan2(target[0]-anchor[8],target[2]-anchor[10]));
++    const double stance_height=profile_runtime::turn_legs(id,next.yaw,dt,std::hypot(target[0]-anchor[8],target[2]-anchor[10]),std::atan2(target[0]-anchor[8],target[2]-anchor[10]));
++    const double waist = lease.studio ? lease.studio->waist * anchor[0] : stance_height;
 +    auto wanted = anchor;
 +    const auto delta = next.yaw - 2.0 * std::atan2(anchor[5], anchor[7]);
 +    const float half = static_cast<float>(placement_aim::wrap(delta) * .5);
@@ -622,7 +659,7 @@ index e18f5162..2308b354 100644
  std::string pose(std::string_view plugin, std::uint64_t id, const std::array<float, 3>& position, const std::array<float, 4>& rotation) {
      std::lock_guard lock(local_runtime().native_mutex);
      forget_gone_world();
-@@ -555,11 +624,28 @@ std::string pose(std::string_view plugin, std::uint64_t id, const std::array<flo
+@@ -555,11 +628,28 @@ std::string pose(std::string_view plugin, std::uint64_t id, const std::array<flo
      if (suspended() || lease.editing || !current(id, lease) || !sample_pose(lease))
          return "object physics is unavailable";
      const auto now = GetTickCount64();
@@ -640,9 +677,9 @@ index e18f5162..2308b354 100644
 +        const std::array<float,4> base{0,float(std::sin(half)),0,float(std::cos(half))};
 +        if(!profile_runtime::move_board(id,position,base)) return "Board not ready";
 +        // Keep the measured hip pivot coincident through both yaw and pitch.
-+        const auto hip=[left=lease.left_board](const std::array<float,4>& q){
-+            const float x=left ? .0704f : -.0704f;
-+            constexpr float y=.610f,z=-.1795f;
++        const auto hip=[left=lease.left_board,rig=lease.studio](const std::array<float,4>& q){
++            const float x=rig ? 0.f : (left ? .0704f : -.0704f);
++            const float y=rig ? rig->waist : .610f,z=rig ? 0.f : -.1795f;
 +            float a=2*(q[1]*z-q[2]*y), b=2*(q[2]*x-q[0]*z), c=2*(q[0]*y-q[1]*x);
 +            return std::array<float,3>{q[3]*a+q[1]*c-q[2]*b,q[3]*b+q[2]*a-q[0]*c,q[3]*c+q[0]*b-q[1]*a};
 +        };
@@ -652,7 +689,7 @@ index e18f5162..2308b354 100644
      // The client replica moves now; server_tick mirrors the new pose to the server copy.
      if (!place(lease.client, wanted, lease.options.dynamic ? abi::motion_dynamic : abi::motion_fixed))
          return "object pose could not be applied";
-@@ -570,7 +656,15 @@ std::string pose(std::string_view plugin, std::uint64_t id, const std::array<flo
+@@ -570,7 +660,15 @@ std::string pose(std::string_view plugin, std::uint64_t id, const std::array<flo
      }
      lease.pose = wanted;
      lease.sampled = now;
@@ -668,7 +705,7 @@ index e18f5162..2308b354 100644
      return {};
  }
  std::optional<plugins::MarkerEvents> marker_events(std::uintptr_t base, std::string_view plugin) {
-@@ -632,8 +726,13 @@ void client_tick() noexcept {
+@@ -632,8 +730,13 @@ void client_tick() noexcept {
          const bool menu = multiplayer::sample_game_ui_state(s.base).in_menu || park_editor_owns_placements();
          for (auto& [id, lease] : s.leases) {
              const bool editing = menu || inbox.selected.contains(id) || now <= lease.edit_until;
@@ -683,7 +720,7 @@ index e18f5162..2308b354 100644
              lease.editing = editing;
              const int mode = lease.options.dynamic && !editing ? abi::motion_dynamic : abi::motion_fixed;
              if (editing && !placement_geometry::same_pose(lease.pose, lease.fixed_pose))
-@@ -769,7 +868,9 @@ void server_tick() noexcept {
+@@ -769,7 +872,9 @@ void server_tick() noexcept {
                  if (!seen)
                      continue;
              }
@@ -726,16 +763,42 @@ index 00000000..4d7e5a9f
 +}
 diff --git a/Extension/Objects/seat_preview.h b/Extension/Objects/seat_preview.h
 new file mode 100644
-index 00000000..53fa905b
+index 00000000..4745d7c8
 --- /dev/null
 +++ b/Extension/Objects/seat_preview.h
-@@ -0,0 +1,53 @@
+@@ -0,0 +1,80 @@
 +#pragma once
 +#include <array>
 +#include <string_view>
 +#include <cstdint>
 +namespace dingosdk::profile_runtime {
++struct StudioRig {
++    std::string_view upper;
++    const char* lower;
++    float waist;
++    bool standing;
++    bool board;
++};
++inline constexpr StudioRig studio_rigs[] = {
++    {"own_bkvrmfilmer_vf_carryfixed", "own_bkvrmfilmer_vf_carrylegs", 1.005f, true, false},
++    {"own_bkvrmfilmer_vf_squatfixed", "own_bkvrmfilmer_vf_squatlegs", .405f, false, false},
++    {"own_bkvrmfilmer_vf_kneelfixed", "own_bkvrmfilmer_vf_kneellegs", .576f, false, false},
++    {"own_bkvrmfilmer_vf_ledgefixed", "own_bkvrmfilmer_vf_ledgelegs", .570f, false, false},
++    {"own_bkvrmfilmer_vf_ridefixed", "own_bkvrmfilmer_vf_ridelegs", 1.017f, false, true},
++    {"own_bkvrmfilmer_vf_casualfixed", "own_bkvrmfilmer_vf_casuallegs", .978f, true, false},
++};
++inline constexpr const StudioRig* studio_rig(std::string_view key) {
++    for (const auto& rig : studio_rigs)
++        if (key == rig.upper || key == rig.lower) return &rig;
++    return nullptr;
++}
 +inline constexpr const char* seat_pairs[][2]={
++{"own_bkvrmfilmer_vf_carryfixed","own_bkvrmfilmer_vf_carry"},
++{"own_bkvrmfilmer_vf_squatfixed","own_bkvrmfilmer_vf_squat"},
++{"own_bkvrmfilmer_vf_kneelfixed","own_bkvrmfilmer_vf_kneel"},
++{"own_bkvrmfilmer_vf_ledgefixed","own_bkvrmfilmer_vf_ledge"},
++{"own_bkvrmfilmer_vf_ridefixed","own_bkvrmfilmer_vf_ride"},
++{"own_bkvrmfilmer_vf_casualfixed","own_bkvrmfilmer_vf_casual"},
 +{"own_bkvrmfilmer_vf_roverfixed","own_bkvrmfilmer_vf_rover"},
 +{"own_bkvrmfilmer_vf_roverlfixed","own_bkvrmfilmer_vf_roverl"},
 +{"own_bkvrmfilmer_vf_roverlfixed_led","own_bkvrmfilmer_vf_roverl_led"},
@@ -757,6 +820,7 @@ index 00000000..53fa905b
 +        {"own_bkvrmfilmer_vf_restfixed","own_bkvrmfilmer_vf_rest"},
 +        {"own_bkvrmfilmer_vf_restfixed_led","own_bkvrmfilmer_vf_rest_led"}};
 +inline const char* filmer_lower(std::string_view item){
++    if (const auto* rig = studio_rig(item); rig && rig->upper == item) return rig->lower;
 +if(item=="own_bkvrmfilmer_vf_roverlfixed" || item=="own_bkvrmfilmer_vf_roverlfixed_led") return "own_bkvrmfilmer_vf_roverllegs";
 +if(item=="own_bkvrmfilmer_vf_roverfixed" || item=="own_bkvrmfilmer_vf_roverfixed_led") return "own_bkvrmfilmer_vf_roverlegs";
 +if(item=="own_bkvrmfilmer_vf_highfixed" || item=="own_bkvrmfilmer_vf_highfixed_led" || item=="own_bkvrmfilmer_vf_highhand") return "own_bkvrmfilmer_vf_highlegs";

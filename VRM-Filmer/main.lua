@@ -1,4 +1,4 @@
--- VRM Skate Filmer 0.6.24. Articulation experiment with rigid fallback.
+-- VRM Skate Filmer 0.6.26. Articulation experiment with rigid fallback.
 local O=reskate.objects
 local models={own_bkvrmfilmer_vf_rover="rover",own_bkvrmfilmer_vf_roverfixed="rover",own_bkvrmfilmer_vf_roverlfixed="rover",own_bkvrmfilmer_vf_roverl="rover",own_bkvrmfilmer_vf_rover_led="rover",own_bkvrmfilmer_vf_roverfixed_led="rover",own_bkvrmfilmer_vf_roverl_led="rover",own_bkvrmfilmer_vf_roverlfixed_led="rover",own_bkvrmfilmer_vf_high="high",own_bkvrmfilmer_vf_low="low",
     own_bkvrmfilmer_vf_sit="sit",
@@ -37,6 +37,32 @@ for _,pose in ipairs({"high","low","sit","rest","left","right","roll"}) do
     if pose=="sit" or pose=="rest" then seats[item]=true end
 end
 local lensHeight={sit=0.8941,rest=0.7692,left=1.4902,right=1.4835,roll=0.2062}
+-- Studio GLBs are centered at the waist. The optical axis is measured in local X/Z.
+local studio={
+    carry={yaw=14,x=-.397,z=.32,h=.906,stand=true},
+    squat={yaw=20,x=0,z=.606,h=.073},
+    kneel={yaw=9,x=-.066,z=.504,h=1.15},
+    ledge={yaw=6,x=-.008,z=.678,h=.472},
+    casual={yaw=-14,x=-.20,z=.469,h=1.58,stand=true},
+    ride={yaw=30,x=-.026,z=.477,h=1.17,moving=true}
+}
+local studioItem={}
+for name,profile in pairs(studio) do
+    local item="own_bkvrmfilmer_vf_"..name.."fixed"
+    studioItem[item]=profile
+    models[item]=profile.moving and "rover" or name
+    lensHeight[name]=profile.h
+    if not profile.moving then
+        seats[item]=true
+        if profile.stand then standing[item]=true end
+    end
+end
+local function opticalYaw(profile,angle,range,scale)
+    local bias=math.rad(profile.yaw)
+    local offset=profile.x*math.cos(bias)-profile.z*math.sin(bias)
+    local y=angle-bias-math.asin(math.clamp(offset*scale/math.max(.35,range),-.72,.72))
+    return math.atan2(math.sin(y),math.cos(y))
+end
 local actors={}
 local blockedUntil=0
 local scanAt,level=0,nil
@@ -45,7 +71,7 @@ local function note(a,msg)
     if msg==a.msg then return end
     a.msg=msg
     local line=tostring(a.id).." "..msg
-    reskate.log("VRM Filmer 0.6.24 | "..line)
+    reskate.log("VRM Filmer 0.6.26 | "..line)
     pcall(reskate.storage.set,"diagnostico",line)
 end
 -- Articulated visual path. Only dedicated lower-body placements may draw parts.
@@ -182,6 +208,8 @@ local function smoothTarget(a,player,now,actual)
     end
     a.panTime=now
     local angle=math.atan2(dx,dz)
+    local optics=studioItem[a.item]
+    if optics then angle=opticalYaw(optics,angle,range,a.scale or 1) end
     if a.seat then
         local offset=wrap(angle-a.seat)
         -- Ease to neutral behind the shoulders, without a flip at +/- pi.
@@ -291,7 +319,7 @@ local function visual(a,player,now)
             end
             if ready==#parts then state="ready" end
         end
-        pcall(reskate.storage.set,a.item.."_rig",string.format("0.6.24 %s %s %s pitch %.1f min %.1f max %.1f",tostring(a.id),state,a.assets,degrees,a.minPitch,a.maxPitch))
+        pcall(reskate.storage.set,a.item.."_rig",string.format("0.6.26 %s %s %s pitch %.1f min %.1f max %.1f",tostring(a.id),state,a.assets,degrees,a.minPitch,a.maxPitch))
     end
 end
 
@@ -388,7 +416,7 @@ local function gameplayVisible()
     return focus.focused and not focus.interface_open
 end
 local function routeNotice(text)
-    if gameplayVisible() and reskate.ui and reskate.ui.toast then pcall(reskate.ui.toast,"Board Low Moving | "..text) end
+    if gameplayVisible() and reskate.ui and reskate.ui.toast then pcall(reskate.ui.toast,"Moving Filmers | "..text) end
 end
 -- Board Low Moving. Session state lives only in its actor, never in storage.
 local selected,rDown,sDown
@@ -538,7 +566,7 @@ local function routeMenu(ui)
     table.sort(ids)
     if #ids==0 then
         ui:heading("No moving filmer")
-        ui:label("Quick Drop > VRM Filmer > Board Low Moving")
+        ui:label("Quick Drop > VRM Filmer > Board Low or Standing Moving")
         displayOptions(ui)
         return
     end
@@ -551,7 +579,7 @@ local function routeMenu(ui)
     local r=a.route
     local left=leftHand(a.item)
     ui:heading(string.format("Filmer %d of %d   /   #%s",ix,#ids,tostring(selected)))
-    if left then ui:label("Left Hand") end
+    if studioItem[a.item] then ui:label("Board Standing Moving") elseif left then ui:label("Left Hand") end
     local status=r.waiting and "Waiting for board" or r.state
     if r.state=="Recording" then
         ui:label(string.format("Recording   %.1f m",r.length))
@@ -669,7 +697,7 @@ local function routeDiagnostic(a,r,now,ok)
     if key==r.logKey and (now<(r.logAt or 0) or r.logS==r.progress) then return end
     r.logKey,r.logAt,r.logS=key,now+2000,r.progress
     local report=string.format(
-        "1.4.9-recordfix #%s %s %.2f/%.2fm speed %.2f ground %s hits %d misses %d maxDelta %.2f HUD %s pose %s",
+        "1.5.0 #%s %s %.2f/%.2fm speed %.2f ground %s hits %d misses %d maxDelta %.2f HUD %s pose %s",
         tostring(a.id),r.state,r.progress,r.length,r.speed,r.ground==false and "off" or r.floorStatus or "idle",
         r.hits or 0,r.misses or 0,r.maxRise or 0,tostring(showControls),tostring(ok)).." "..tostring(r.castError or r.info or "")
     pcall(reskate.storage.set,"board_low_last",report)
@@ -726,7 +754,8 @@ local function rover(a,m,player,now,actual)
     end
     local left=leftHand(a.item)
     local side=left and -1 or 1
-    local deckOffset=.449480772*side
+    local profile=studioItem[a.item]
+    local deckOffset=profile and 2.020875224 or .449480772*side
     local board=a.dropYaw or actual
     if r.onPath and r.length>0 then
         local u=samplePath(r,math.max(0,r.progress-.18))
@@ -747,9 +776,15 @@ local function rover(a,m,player,now,actual)
     local yaw=a.roverYaw or actual
     if range>.35 then
         local desired=math.atan2(dx,dz)+side*math.asin(math.min(.65,.33*(a.scale or 1)/range))
+        if profile then desired=opticalYaw(profile,math.atan2(dx,dz),range,a.scale or 1) end
         yaw=wrap(yaw+math.clamp(wrap(desired-yaw)*(1-math.exp(-dt/.058)),-8*dt,8*dt))
     end
     local pitch=math.clamp(math.atan2(player.y+(track.source=="hips" and -.95 or 0)-y,math.max(1,range)),-rad(10),rad(10))
+    if profile then
+        local dy=player.y+(track.source=="hips" and .48 or 1.45)+track.chest-y-profile.h*(a.scale or 1)
+        local rise=math.min(0,dy+.14)+math.max(0,dy-math.max(0,1.45-profile.h)-.14)
+        pitch=math.clamp(math.atan2(rise,math.max(1,range)),-rad(10),rad(10))
+    end
     a.tilt=a.tilt+(pitch-a.tilt)*(1-math.exp(-dt/.12))
     local sy,cy=math.sin(yaw*.5),math.cos(yaw*.5)
     local sx,cx=math.sin(-a.tilt*.5),math.cos(a.tilt*.5)
@@ -758,7 +793,7 @@ local function rover(a,m,player,now,actual)
     else r.info=tostring(why or "Motion unavailable") end
     routeDiagnostic(a,r,now,ok)
 end
-if reskate.menu and reskate.menu.panel then reskate.menu.panel("Board Low Moving",routeMenu) end
+if reskate.menu and reskate.menu.panel then reskate.menu.panel("Moving Filmers",routeMenu) end
 reskate.on("level_unloading",function() selected=nil rDown=false sDown=false reset() level=nil scanAt=0 end)
 
 reskate.on("draw",function(d)
@@ -788,7 +823,7 @@ reskate.on("draw",function(d)
     if scale<=0 then return end
     local function pt(x,y) return vector.create((112+x)*scale,screen.y*.5+(y-53)*scale,0) end
     d:rect(pt(0,0),pt(272,106),{fill=true,rounding=9*scale,colour="#10151DE6"})
-    d:text(pt(15,10),"BOARD LOW MOVING",{size=16*scale,colour="#FFAC60"})
+    d:text(pt(15,10),studioItem[actors[id].item] and "BOARD STANDING MOVING" or "BOARD LOW MOVING",{size=16*scale,colour="#FFAC60"})
     local function row(y,key,label,enabled)
         d:rect(pt(14,y),pt(41,y+26),{fill=true,rounding=4*scale,colour=enabled and "#FFAB5C" or "#808894"})
         d:text(pt(27.5,y+3),key,{align="centre",size=18*scale,colour="#111720"})
@@ -822,7 +857,7 @@ local function aim(a,player,now,lead)
     if m.editing then if a.route then a.route.last=nil end a.origin=nil a.prevTime=nil a.panTime=nil return end
     local p=m.position
     -- Standing torso motion includes a tilt compensation offset. Never use it as a placement edit.
-    if not a.origin or m.generation~=a.gen or m.edit_revision~=a.anchorRevision or (a.pose~="rover" and not standing[a.item] and
+    if not a.origin or m.generation~=a.gen or m.edit_revision~=a.anchorRevision or (a.pose~="rover" and not standing[a.item] and not studioItem[a.item] and
         (p.x-a.origin.x)^2+(p.y-a.origin.y)^2+(p.z-a.origin.z)^2>.0001) then
         if a.pose=="rover" then a.roverYaw=nil a.roverTime=nil end
         a.origin,a.gen,a.anchorRevision=p,m.generation,m.edit_revision
@@ -896,7 +931,8 @@ local function aim(a,player,now,lead)
         local jump=limit*math.clamp((track.chest-.045)/.36,0,1)
         local goal=math.clamp(down<0 and down or math.max(up,jump),-limit,limit)
         a.tilt,a.tiltRate=axisStep(a.tilt,a.tiltRate,goal-a.tilt,dt,19,rad(39),rad(300))
-        a.tilt=math.clamp(a.tilt,-limit,limit)
+        -- The low lens sits just above the floor. Do not pitch it through the ground.
+        a.tilt=math.clamp(a.tilt,a.pose=="squat" and 0 or -limit,limit)
         a.native=O.aim(a.id,smoothTarget(a,predicted,now,actual),pivot,a.tilt)
         if a.native and math.abs(a.tilt)>.0001 then a.raised=true end
         a.tiltMin=math.min(a.tiltMin,a.tilt)
@@ -909,7 +945,7 @@ local function aim(a,player,now,lead)
             if paired then a.maxStep=math.max(a.maxStep,math.abs(deg(wrap(a.native.x-prev.x)))) end
         else a.failed=a.failed+1 end
         if now>=a.reportAt then
-            local line=string.format("0.6.24 %s native mean/max %.2f/%.2f ticks %d refused %d moving %d pitch %.2f",
+            local line=string.format("0.6.26 %s native mean/max %.2f/%.2f ticks %d refused %d moving %d pitch %.2f",
                 tostring(a.id),a.sum/a.n,a.peak,a.count,a.failed,a.moving,deg(a.native and a.native.y or 0))
             line=line..string.format(" tiltMin %.2f tiltMax %.2f seenMax %.2f",deg(a.tiltMin),deg(a.tiltMax),deg(a.seenMax))
             line=line..string.format(" cmdMean %.2f gap %.2f/%.2f pairs %d stepMax %.2f movingMean %.2f",
@@ -928,7 +964,7 @@ local function aim(a,player,now,lead)
         a.pending=nil
     end
     if now>=a.reportAt then
-        local line=string.format("0.6.24 %s move mean/max %.2f/%.2f moving %d/%d sent %d failed %d held %d/%d goal %.1f actual %.1f",
+        local line=string.format("0.6.26 %s move mean/max %.2f/%.2f moving %d/%d sent %d failed %d held %d/%d goal %.1f actual %.1f",
             tostring(a.id),a.sum/a.n,a.peak,a.moving,a.n,a.count,a.failed,a.held,a.checked,deg(target),deg(actual))
         local function mean(sum,n)
             if n==0 then return "-" end
